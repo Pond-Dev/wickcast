@@ -1,23 +1,16 @@
 {
   "name": "wickcast",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Finds 11 classic chart patterns, says which way price may go next, and shows how often that call was right before.",
+  "description": "TradingView indicator that finds 11 classic chart patterns and shows where to enter, take profit and stop.",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/server.ts",
-    "test": "node --test",
-    "typecheck": "tsc",
-    "calibrate": "node scripts/calibrate.ts"
-  },
-  "dependencies": {
-    "lightweight-charts": "^5.4.0"
+    "test": "node --test test/*.test.js"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
-    "typescript": "^7.0.2"
+    "pinets": "0.13.1"
   }
 }

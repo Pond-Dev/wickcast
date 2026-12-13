@@ -1,0 +1,1440 @@
+//@version=6
+// Wickcast finds 11 classic chart patterns and shows where to enter, take profit and stop.
+//
+// The patterns follow https://www.forex.com/en/learn-trading/11-chart-patterns-you-should-know/
+// The exact thresholds are this project's own.
+//
+// Where to start reading: "EVERY CANDLE" at the bottom holds the main flow. Pine wants a function defined before it is
+// used, so the details come first.
+//
+// Directions are numbers everywhere: 1 = up, -1 = down, 0 = either way.
+indicator("Wickcast", overlay = true, max_boxes_count = 500, max_labels_count = 500)
+
+
+// ═════════════════════════════════════════════════ SHARED LIMITS ═════════════════════════════════════════════════════
+
+// Longer patterns say little about the next few candles.
+MAX_LENGTH = 250
+// Room between a swing and the stop, in ATRs, so a small poke past the swing does not trigger it.
+STOP_ROOM = 0.25
+
+
+// ═════════════════════════════════════════════════════ TYPES ═════════════════════════════════════════════════════════
+
+enum PatternName
+    ascendingTriangle = "Ascending triangle"
+    descendingTriangle = "Descending triangle"
+    symmetricalTriangle = "Symmetrical triangle"
+    risingWedge = "Rising wedge"
+    fallingWedge = "Falling wedge"
+    bullFlag = "Bull flag"
+    bearFlag = "Bear flag"
+    doubleTop = "Double top"
+    doubleBottom = "Double bottom"
+    headAndShoulders = "Head and shoulders"
+    roundedTop = "Rounded top"
+    roundedBottom = "Rounded bottom"
+    cupAndHandle = "Cup and handle"
+    ascendingStaircase = "Ascending staircase"
+    descendingStaircase = "Descending staircase"
+
+// Patterns of one family over the same candles are readings of the same thing, so only one is kept.
+enum Family
+    line
+    top
+    bottom
+    risingStairs
+    fallingStairs
+
+// Where an open pattern stands. `trend` is for staircases, which have no breakout to wait for.
+enum Phase
+    forming = "กำลังก่อตัว"
+    waiting = "รอทะลุ"
+    confirming = "รอยืนยัน"
+    confirmed = "ถึงจุดเข้า"
+    trend = "แนวโน้ม"
+
+enum Ending
+    target
+    stop
+    timeout
+    failed
+    expired
+    cancelled
+    replaced
+
+// Every closed candle, oldest first, so that a position in these arrays is a bar_index.
+type Candles
+    array<float> high
+    array<float> low
+    array<float> close
+    array<float> volume
+    // Average true range: the usual size of a candle, and the yardstick of every rule.
+    array<float> atr
+
+// A local top or bottom.
+type Swing
+    int index
+    float price
+    bool isHigh
+
+// Finds swings candle by candle. A swing counts once price has moved away from it by `atrMultiple` ATRs.
+type SwingFinder
+    float atrMultiple
+    array<Swing> swings
+    int highest = 0
+    int lowest = 0
+    // 1 = the next swing is a high, -1 = a low, 0 = not known yet.
+    int lookingFor = 0
+
+// A straight line across the chart.
+type Boundary
+    float intercept
+    float slope
+
+// The part of a boundary to draw.
+type Edge
+    Boundary boundary
+    int fromIndex
+    int toIndex
+
+// A pattern as it looked at candle `readyIndex`, before anything that came later.
+type Setup
+    PatternName name
+    Family family
+    // Where the pattern says price will go.
+    int direction
+    int startIndex
+    int endIndex
+    // The candle at which the pattern was complete enough to recognise.
+    int readyIndex
+    // Without a breakout by this candle, the pattern is dropped.
+    int expiryIndex
+    // A close above / below these is a breakout. na when that side is not one.
+    Boundary breakUp = na
+    Boundary breakDown = na
+    // A close above / below these cancels the pattern.
+    Boundary cancelAbove = na
+    Boundary cancelBelow = na
+    float stopIfUp
+    float stopIfDown
+    // Distance from the breakout to the target.
+    float height
+    // How clean the shape is, from 0 to 1.
+    float quality
+    array<chart.point> outline
+    array<Edge> edges
+
+// A setup and what has happened to it since. Each index stays na until its event happens.
+type Pattern
+    Setup setup
+    int direction
+    int breakoutIndex = na
+    float breakoutPrice = na
+    float target = na
+    float stop = na
+    int confirmedIndex = na
+    int endIndex = na
+    Ending ending = na
+    // Where it stands right now and how much it counts. Set by readPatterns.
+    Phase phase = na
+    float weight = na
+    bool wasEntered = false
+
+// One answer from all open patterns.
+type Reading
+    // Every open pattern whose entry is not missed, heaviest first.
+    array<Pattern> patterns
+    // The pattern behind the answer. na when no pattern is open.
+    Pattern lead = na
+    // Patterns point in opposite directions with similar weight.
+    bool hasConflict = false
+
+// The prices that matter for one pattern. na when the pattern has no such price.
+type Levels
+    float breakUp = na
+    float breakDown = na
+    float target = na
+    float stop = na
+
+// An entry the indicator showed, followed until the target, the stop or the time limit.
+type Trade
+    Pattern pattern
+    int entryIndex
+    float entryPrice
+    box gainZone
+    box lossZone
+
+// How all finished trades on this chart turned out.
+type Record
+    int trades = 0
+    int wins = 0
+    float total = 0
+
+
+// ═══════════════════════════════════════════════ LINES AND CURVES ════════════════════════════════════════════════════
+
+method at(Boundary this, int index) =>
+    this.intercept + this.slope * index
+
+levelAt(float price) =>
+    Boundary.new(price, 0)
+
+// The straight line closest to all points (least squares).
+fitLine(array<Swing> points) =>
+    float meanIndex = 0
+    float meanPrice = 0
+    for point in points
+        meanIndex += point.index / points.size()
+        meanPrice += point.price / points.size()
+    float covariance = 0
+    float variance = 0
+    for point in points
+        covariance += (point.index - meanIndex) * (point.price - meanPrice)
+        variance += math.pow(point.index - meanIndex, 2)
+    float slope = variance > 0 ? covariance / variance : 0
+    Boundary.new(meanPrice - slope * meanIndex, slope)
+
+// A parabola through closing prices. Positions on it are counted in candles from its first one.
+type Curve
+    // Positive = U shape, negative = upside-down U.
+    float curvature
+    float tilt
+    float base
+    float middle
+    // Where the curve turns, as a fraction of its width.
+    float turningPoint
+    // How closely prices follow the curve: 1 = exactly, 0 = not at all.
+    float fit
+
+method at(Curve this, float position) =>
+    float x = position - this.middle
+    this.curvature * x * x + this.tilt * x + this.base
+
+// The parabola closest to `count` closing prices (least squares). y is a close, x its distance from the middle candle.
+solveCurve(float count, float sumY, float sumXY, float sumX2Y, float sumY2) =>
+    float middle = (count - 1) / 2
+    float sumX2 = count * (count * count - 1) / 12
+    float sumX4 = sumX2 * (3 * count * count - 7) / 20
+    float curvature = (count * sumX2Y - sumX2 * sumY) / (count * sumX4 - sumX2 * sumX2)
+    float tilt = sumXY / sumX2
+    float base = (sumY - curvature * sumX2) / count
+    float totalVariation = sumY2 - sumY * sumY / count
+    float explainedVariation = curvature * sumX2Y + tilt * sumXY + base * sumY - sumY * sumY / count
+    float turningPoint = curvature == 0 ? na : (middle - tilt / (2 * curvature)) / (count - 1)
+    float fit = totalVariation > 0 ? explainedVariation / totalVariation : 0
+    Curve.new(curvature, tilt, base, middle, turningPoint, fit)
+
+fitCurve(array<float> closes) =>
+    float middle = (closes.size() - 1) / 2
+    float sumXY = 0
+    float sumX2Y = 0
+    float sumY2 = 0
+    for [position, y] in closes
+        float x = position - middle
+        sumXY += x * y
+        sumX2Y += x * x * y
+        sumY2 += y * y
+    solveCurve(closes.size(), closes.sum(), sumXY, sumX2Y, sumY2)
+
+turnsNearMiddle(Curve curve, float earliest, float latest) =>
+    curve.turningPoint >= earliest and curve.turningPoint <= latest
+
+// Points along a curve, ready to draw.
+outlineOf(Curve curve, int startIndex, int length) =>
+    CURVE_SEGMENTS = 16
+    array<chart.point> points = array.new<chart.point>()
+    for segment = 0 to CURVE_SEGMENTS
+        int position = math.round(segment / CURVE_SEGMENTS * length)
+        points.push(chart.point.from_index(startIndex + position, curve.at(position)))
+    points
+
+
+// ══════════════════════════════════════════════════ CANDLES ══════════════════════════════════════════════════════════
+
+// The normal and the upside-down chart share their volumes and average true ranges.
+newCandles(array<float> volumes, array<float> atrs) =>
+    Candles.new(array.new<float>(), array.new<float>(), array.new<float>(), volumes, atrs)
+
+method addPrices(Candles this, float highPrice, float lowPrice, float closePrice) =>
+    this.high.push(highPrice)
+    this.low.push(lowPrice)
+    this.close.push(closePrice)
+
+// The values from one candle to another, both included.
+between(array<float> values, int fromIndex, int toIndex) =>
+    values.slice(fromIndex, toIndex + 1)
+
+indexOfLowest(array<float> values, int fromIndex, int toIndex) =>
+    array<float> part = between(values, fromIndex, toIndex)
+    fromIndex + part.indexof(part.min())
+
+indexOfHighest(array<float> values, int fromIndex, int toIndex) =>
+    array<float> part = between(values, fromIndex, toIndex)
+    fromIndex + part.indexof(part.max())
+
+// Whether trading was quieter in the second half of the pattern than in the first.
+volumeFades(Candles candles, int fromIndex, int toIndex) =>
+    FADING_VOLUME = 0.9
+    int middle = math.floor((fromIndex + toIndex) / 2)
+    float firstHalf = between(candles.volume, fromIndex, middle).avg()
+    float secondHalf = between(candles.volume, middle + 1, toIndex).avg()
+    firstHalf > 0 and secondHalf < firstHalf * FADING_VOLUME
+
+limitToUnit(float value) =>
+    math.max(0, math.min(1, value))
+
+
+// ══════════════════════════════════════════════════ SWINGS ═══════════════════════════════════════════════════════════
+
+method addHigh(SwingFinder this, Candles candles) =>
+    this.swings.push(Swing.new(this.highest, candles.high.get(this.highest), true))
+    this.lookingFor := -1
+
+method addLow(SwingFinder this, Candles candles) =>
+    this.swings.push(Swing.new(this.lowest, candles.low.get(this.lowest), false))
+    this.lookingFor := 1
+
+// Looks at candle `now`. Returns whether it completed a new swing.
+method findNext(SwingFinder this, Candles candles, int now) =>
+    int countBefore = this.swings.size()
+    float top = candles.high.get(now)
+    float bottom = candles.low.get(now)
+    float highestPrice = candles.high.get(this.highest)
+    float lowestPrice = candles.low.get(this.lowest)
+    float reversal = this.atrMultiple * candles.atr.get(now)
+
+    if this.lookingFor == 1
+        if top > highestPrice
+            this.highest := now
+        else if highestPrice - bottom >= reversal
+            this.addHigh(candles)
+            this.lowest := indexOfLowest(candles.low, this.highest + 1, now)
+    else if this.lookingFor == -1
+        if bottom < lowestPrice
+            this.lowest := now
+        else if top - lowestPrice >= reversal
+            this.addLow(candles)
+            this.highest := indexOfHighest(candles.high, this.lowest + 1, now)
+    else if now > 0
+        this.highest := top > highestPrice ? now : this.highest
+        this.lowest := bottom < lowestPrice ? now : this.lowest
+        bool hasMovedEnough = math.max(top, highestPrice) - math.min(bottom, lowestPrice) >= reversal
+        if hasMovedEnough and this.highest > this.lowest
+            this.addLow(candles)
+        else if hasMovedEnough and this.lowest > this.highest
+            this.addHigh(candles)
+    this.swings.size() > countBefore
+
+lastSwings(array<Swing> swings, int count) =>
+    swings.slice(swings.size() - count, swings.size())
+
+swingsOfKind(array<Swing> swings, bool isHigh) =>
+    array<Swing> result = array.new<Swing>()
+    for swing in swings
+        if swing.isHigh == isHigh
+            result.push(swing)
+    result
+
+outlineThrough(array<Swing> swings) =>
+    array<chart.point> points = array.new<chart.point>()
+    for swing in swings
+        points.push(chart.point.from_index(swing.index, swing.price))
+    points
+
+
+// ══════════════════════════════════════ PATTERNS: TRIANGLES, WEDGES AND FLAGS ════════════════════════════════════════
+// Held between two straight lines. Limits are fractions of the pattern's height at its start, unless the name says ATR
+// or candles.
+
+CHANNEL_MIN_LENGTH = 10
+CHANNEL_MIN_HEIGHT_ATR = 1.5
+CHANNEL_MAX_MISS = 0.12
+CHANNEL_MAX_CLOSE_OUTSIDE = 0.1
+
+// How far a line moves from the pattern's start to its end.
+FLAT = 0.15
+CLEAR_SLOPE = 0.3
+FLAG_SLOPE = 0.1
+WEDGE_CONVERGENCE = 0.25
+
+// Height at the end divided by height at the start.
+TRIANGLE_MAX_END_HEIGHT = 0.7
+FLAG_MIN_END_HEIGHT = 0.7
+FLAG_MAX_END_HEIGHT = 1.35
+
+// The pole is the sharp move before a flag.
+POLE_MIN_FLAG_HEIGHTS = 2
+POLE_MIN_ATR_PER_CANDLE = 0.4
+POLE_MIN_SEARCH_CANDLES = 12
+FLAG_MAX_POLE_LOST = 0.6
+
+// Triangles and wedges need five touches. A flag is short, so four are enough.
+MAX_TOUCHES = 6
+MIN_TRIANGLE_TOUCHES = 5
+MIN_FLAG_TOUCHES = 4
+
+// How long to wait for a breakout, as a fraction of the pattern's length.
+CHANNEL_PATIENCE = 0.75
+CHANNEL_MIN_PATIENCE_CANDLES = 10
+FLAG_MIN_PATIENCE_CANDLES = 8
+DRAW_AHEAD_CANDLES = 12
+
+// Price between a line through the highs and a line through the lows.
+type Channel
+    array<Swing> swings
+    array<Swing> highs
+    array<Swing> lows
+    Boundary top
+    Boundary bottom
+    int startIndex
+    int endIndex
+    int length
+    float startHeight
+    float endHeight
+    // The largest distance between a swing and its line.
+    float largestMiss
+    // How far each line moves from start to end, and how far price moved over as many candles before.
+    float topMove
+    float bottomMove
+    float moveBefore
+
+// What a channel turned out to be.
+type ChannelKind
+    PatternName name
+    int direction
+    float height
+    // Whether the pattern shows up where the article says it should.
+    bool fitsTrend
+    Boundary breakUp = na
+    Boundary breakDown = na
+    Boundary cancelAbove = na
+    Boundary cancelBelow = na
+
+largestMissOf(array<Swing> points, Boundary boundary) =>
+    float largest = 0
+    for point in points
+        largest := math.max(largest, math.abs(point.price - boundary.at(point.index)))
+    largest
+
+closesStayInside(array<float> closes, Boundary top, Boundary bottom, int startIndex, int endIndex, float room) =>
+    bool isInside = true
+    for i = startIndex to endIndex
+        float closePrice = closes.get(i)
+        if closePrice > top.at(i) + room or closePrice < bottom.at(i) - room
+            isInside := false
+            break
+    isInside
+
+// Draws one line through the highs and one through the lows. na unless price really stays between them.
+fitChannel(Candles candles, array<Swing> swings) =>
+    Channel channel = na
+    int startIndex = swings.first().index
+    int endIndex = swings.last().index
+    int length = endIndex - startIndex
+    if length >= CHANNEL_MIN_LENGTH and length <= MAX_LENGTH
+        array<Swing> highs = swingsOfKind(swings, true)
+        array<Swing> lows = swingsOfKind(swings, false)
+        Boundary top = fitLine(highs)
+        Boundary bottom = fitLine(lows)
+        float startHeight = top.at(startIndex) - bottom.at(startIndex)
+        float endHeight = top.at(endIndex) - bottom.at(endIndex)
+        float largestMiss = math.max(largestMissOf(highs, top), largestMissOf(lows, bottom))
+        float room = CHANNEL_MAX_CLOSE_OUTSIDE * startHeight
+        bool isTallEnough = startHeight >= CHANNEL_MIN_HEIGHT_ATR * candles.atr.get(endIndex) and endHeight > 0
+        bool touchesLines = largestMiss <= CHANNEL_MAX_MISS * startHeight
+        if isTallEnough and touchesLines and closesStayInside(candles.close, top, bottom, startIndex, endIndex, room)
+            float closeBefore = candles.close.get(math.max(0, startIndex - length))
+            channel := Channel.new(swings, highs, lows, top, bottom, startIndex, endIndex, length, startHeight, endHeight,
+                 largestMiss,
+                 topMove = top.slope * length / startHeight,
+                 bottomMove = bottom.slope * length / startHeight,
+                 moveBefore = (candles.close.get(startIndex) - closeBefore) / startHeight)
+    channel
+
+// Flat highs, rising lows. Usually breaks up, but a break down counts too.
+asAscendingTriangle(Channel channel) =>
+    ChannelKind kind = na
+    if math.abs(channel.topMove) <= FLAT and channel.bottomMove >= CLEAR_SLOPE
+        kind := ChannelKind.new(PatternName.ascendingTriangle, 1, channel.startHeight, channel.moveBefore > 0.5,
+             breakUp = channel.top, breakDown = channel.bottom)
+    kind
+
+// Falling highs, rising lows. Follows the trend before it. Without one it can go either way.
+asSymmetricalTriangle(Channel channel) =>
+    ChannelKind kind = na
+    bool closesIn = channel.endHeight / channel.startHeight <= TRIANGLE_MAX_END_HEIGHT
+    if channel.topMove <= -FLAT and channel.bottomMove >= FLAT and closesIn
+        bool hasTrend = math.abs(channel.moveBefore) >= 1
+        int direction = hasTrend ? int(math.sign(channel.moveBefore)) : 0
+        kind := ChannelKind.new(PatternName.symmetricalTriangle, direction, channel.startHeight, hasTrend,
+             breakUp = channel.top, breakDown = channel.bottom)
+    kind
+
+// Both lines rise and close in on each other. Breaks down.
+asRisingWedge(Channel channel) =>
+    ChannelKind kind = na
+    if channel.topMove >= FLAT and channel.bottomMove - channel.topMove >= WEDGE_CONVERGENCE
+        kind := ChannelKind.new(PatternName.risingWedge, -1, channel.startHeight, true,
+             breakDown = channel.bottom, cancelAbove = channel.top)
+    kind
+
+// A sharp rise, then two parallel lines sloping gently down. Breaks up.
+asBullFlag(Candles candles, Channel channel) =>
+    ChannelKind kind = na
+    Swing firstHigh = channel.swings.first()
+    float narrowing = channel.endHeight / channel.startHeight
+    bool slopesDown = channel.topMove <= -FLAG_SLOPE and channel.bottomMove <= -FLAG_SLOPE
+    bool isParallel = narrowing >= FLAG_MIN_END_HEIGHT and narrowing <= FLAG_MAX_END_HEIGHT
+    if firstHigh.isHigh and slopesDown and isParallel
+        float height = (channel.startHeight + channel.endHeight) / 2
+        int startIndex = channel.startIndex
+        int searchFrom = math.max(0, startIndex - math.max(POLE_MIN_SEARCH_CANDLES, channel.length))
+        int poleFoot = indexOfLowest(candles.low, searchFrom, startIndex)
+        int poleLength = startIndex - poleFoot
+        float poleRise = firstHigh.price - candles.low.get(poleFoot)
+        float poleLost = firstHigh.price - channel.bottom.at(channel.endIndex)
+        float sharpRise = POLE_MIN_ATR_PER_CANDLE * candles.atr.get(startIndex) * poleLength
+        bool hasPole = poleLength > 0 and poleRise >= sharpRise and poleRise >= POLE_MIN_FLAG_HEIGHTS * height
+        if hasPole and poleLost <= FLAG_MAX_POLE_LOST * poleRise
+            kind := ChannelKind.new(PatternName.bullFlag, 1, height, true,
+                 breakUp = channel.top, cancelBelow = channel.bottom)
+    kind
+
+recogniseKind(Candles candles, Channel channel) =>
+    ChannelKind kind = na
+    if channel.swings.size() >= MIN_TRIANGLE_TOUCHES
+        kind := asAscendingTriangle(channel)
+        kind := na(kind) ? asSymmetricalTriangle(channel) : kind
+        kind := na(kind) ? asRisingWedge(channel) : kind
+    na(kind) ? asBullFlag(candles, channel) : kind
+
+// The candle after which a breakout no longer counts. Never past the point where the two lines meet.
+channelExpiry(Channel channel, PatternName name) =>
+    int minPatience = name == PatternName.bullFlag ? FLAG_MIN_PATIENCE_CANDLES : CHANNEL_MIN_PATIENCE_CANDLES
+    int lastIndex = channel.endIndex + math.max(minPatience, math.round(channel.length * CHANNEL_PATIENCE))
+    float closingSpeed = channel.bottom.slope - channel.top.slope
+    float meetingIndex = closingSpeed > 0 ? (channel.top.intercept - channel.bottom.intercept) / closingSpeed : lastIndex
+    math.floor(math.min(lastIndex, meetingIndex))
+
+toChannelSetup(Candles candles, Channel channel, ChannelKind kind, int now) =>
+    Setup setup = na
+    int expiryIndex = channelExpiry(channel, kind.name)
+    if expiryIndex >= now
+        float stopRoom = STOP_ROOM * candles.atr.get(now)
+        int drawTo = math.min(expiryIndex, now + DRAW_AHEAD_CANDLES)
+        float quality = (0.45
+             + (channel.swings.size() == MAX_TOUCHES ? 0.15 : 0)
+             + (kind.fitsTrend ? 0.2 : 0)
+             + (volumeFades(candles, channel.startIndex, channel.endIndex) ? 0.1 : 0)
+             + 0.1 * (1 - channel.largestMiss / (CHANNEL_MAX_MISS * channel.startHeight)))
+        setup := Setup.new(kind.name, Family.line, kind.direction, channel.startIndex, channel.endIndex, now, expiryIndex,
+             kind.breakUp, kind.breakDown, kind.cancelAbove, kind.cancelBelow,
+             stopIfUp = channel.lows.last().price - stopRoom,
+             stopIfDown = channel.highs.last().price + stopRoom,
+             height = kind.height,
+             quality = limitToUnit(quality),
+             outline = array.new<chart.point>(),
+             edges = array.from(
+                 Edge.new(channel.top, channel.highs.first().index, drawTo),
+                 Edge.new(channel.bottom, channel.lows.first().index, drawTo)))
+    setup
+
+// Tries the most touches first, because more touches make a clearer pattern.
+findChannelPattern(Candles candles, array<Swing> swings, int now) =>
+    Setup setup = na
+    for touches = MAX_TOUCHES to MIN_FLAG_TOUCHES
+        if swings.size() >= touches
+            Channel channel = fitChannel(candles, lastSwings(swings, touches))
+            ChannelKind kind = na(channel) ? na : recogniseKind(candles, channel)
+            if not na(kind)
+                setup := toChannelSetup(candles, channel, kind, now)
+                break
+    setup
+
+
+// ══════════════════════════════════════════════ PATTERN: DOUBLE TOP ══════════════════════════════════════════════════
+// Two highs at about the same price after a rise. Breaks down through the low between them.
+
+DOUBLE_MIN_LENGTH = 6
+DOUBLE_MIN_HEIGHT_ATR = 2
+// Fractions of the pattern's height.
+DOUBLE_MAX_DIFFERENCE = 0.15
+DOUBLE_MIN_RISE_BEFORE = 1.2
+DOUBLE_STRONG_RISE_BEFORE = 2
+
+findDoubleTop(Candles candles, array<Swing> swings, int now) =>
+    Setup setup = na
+    if swings.size() >= 4 and swings.last().isHigh
+        array<Swing> corners = lastSwings(swings, 4)
+        Swing before = corners.get(0)
+        Swing firstTop = corners.get(1)
+        Swing dip = corners.get(2)
+        Swing secondTop = corners.get(3)
+
+        int length = secondTop.index - firstTop.index
+        float height = (firstTop.price + secondTop.price) / 2 - dip.price
+        float highest = math.max(firstTop.price, secondTop.price)
+        float topDifference = math.abs(firstTop.price - secondTop.price)
+        float riseBefore = firstTop.price - before.price
+        bool hasSize = (length >= DOUBLE_MIN_LENGTH and length <= MAX_LENGTH
+             and height >= DOUBLE_MIN_HEIGHT_ATR * candles.atr.get(secondTop.index))
+        bool hasShape = topDifference <= DOUBLE_MAX_DIFFERENCE * height and riseBefore >= DOUBLE_MIN_RISE_BEFORE * height
+        if hasSize and hasShape and between(candles.close, firstTop.index, secondTop.index).max() <= highest
+            Boundary dipLevel = levelAt(dip.price)
+            float quality = (0.5
+                 + (secondTop.price <= firstTop.price ? 0.15 : 0)
+                 + (riseBefore >= DOUBLE_STRONG_RISE_BEFORE * height ? 0.2 : 0)
+                 + 0.15 * (1 - topDifference / (DOUBLE_MAX_DIFFERENCE * height)))
+            setup := Setup.new(PatternName.doubleTop, Family.top, -1, firstTop.index, secondTop.index, now,
+                 expiryIndex = secondTop.index + math.max(10, length),
+                 breakDown = dipLevel,
+                 cancelAbove = levelAt(highest),
+                 stopIfUp = dip.price,
+                 stopIfDown = highest + STOP_ROOM * candles.atr.get(now),
+                 height = height,
+                 quality = limitToUnit(quality),
+                 outline = outlineThrough(corners),
+                 edges = array.from(
+                     Edge.new(dipLevel, firstTop.index, secondTop.index + math.max(10, math.floor(length / 2)))))
+    setup
+
+
+// ══════════════════════════════════════════ PATTERN: HEAD AND SHOULDERS ══════════════════════════════════════════════
+// A high between two lower highs, after a rise. Breaks down through the neckline. The article has no upside-down version.
+
+SHOULDERS_MIN_LENGTH = 12
+SHOULDERS_MIN_HEIGHT_ATR = 3
+// Fractions of the height from the neckline to the head.
+HEAD_MIN_ABOVE_SHOULDERS = 0.15
+SHOULDERS_MAX_DIFFERENCE = 0.3
+NECKLINE_MAX_TILT = 0.3
+SHOULDER_MIN_HEIGHT = 0.25
+CANCEL_ABOVE_SHOULDER = 0.1
+// Length of the right side divided by the left side.
+SHOULDERS_MIN_BALANCE = 0.4
+SHOULDERS_MAX_BALANCE = 2.5
+
+findHeadAndShoulders(Candles candles, array<Swing> swings, int now) =>
+    Setup setup = na
+    if swings.size() >= 6 and swings.last().isHigh
+        array<Swing> corners = lastSwings(swings, 6)
+        Swing before = corners.get(0)
+        Swing leftShoulder = corners.get(1)
+        Swing leftDip = corners.get(2)
+        Swing head = corners.get(3)
+        Swing rightDip = corners.get(4)
+        Swing rightShoulder = corners.get(5)
+
+        int length = rightShoulder.index - leftShoulder.index
+        Boundary neckline = fitLine(array.from(leftDip, rightDip))
+        float height = head.price - neckline.at(head.index)
+        float leftHeight = leftShoulder.price - neckline.at(leftShoulder.index)
+        float rightHeight = rightShoulder.price - neckline.at(rightShoulder.index)
+        float headAbove = head.price - math.max(leftShoulder.price, rightShoulder.price)
+        float shoulderDifference = math.abs(leftShoulder.price - rightShoulder.price)
+        float balance = (rightShoulder.index - head.index) / (head.index - leftShoulder.index)
+
+        bool hasSize = (length >= SHOULDERS_MIN_LENGTH and length <= MAX_LENGTH
+             and height >= SHOULDERS_MIN_HEIGHT_ATR * candles.atr.get(head.index))
+        bool hasHead = headAbove >= HEAD_MIN_ABOVE_SHOULDERS * height
+        bool hasShoulders = (math.min(leftHeight, rightHeight) >= SHOULDER_MIN_HEIGHT * height
+             and shoulderDifference <= SHOULDERS_MAX_DIFFERENCE * height)
+        bool isLevel = math.abs(leftDip.price - rightDip.price) <= NECKLINE_MAX_TILT * height
+        bool isBalanced = balance >= SHOULDERS_MIN_BALANCE and balance <= SHOULDERS_MAX_BALANCE
+        bool roseBefore = before.price <= math.min(leftDip.price, rightDip.price)
+        if hasSize and hasHead and hasShoulders and isLevel and isBalanced and roseBefore
+            int expiryIndex = rightShoulder.index + math.max(10, math.round(length * 0.6))
+            float quality = (0.6
+                 + 0.2 * (1 - shoulderDifference / (SHOULDERS_MAX_DIFFERENCE * height))
+                 + (volumeFades(candles, leftShoulder.index, rightShoulder.index) ? 0.2 : 0.05))
+            setup := Setup.new(PatternName.headAndShoulders, Family.top, -1, leftShoulder.index, rightShoulder.index, now,
+                 expiryIndex,
+                 breakDown = neckline,
+                 cancelAbove = levelAt(rightShoulder.price + CANCEL_ABOVE_SHOULDER * height),
+                 stopIfUp = rightDip.price,
+                 stopIfDown = rightShoulder.price + STOP_ROOM * candles.atr.get(now),
+                 height = height,
+                 quality = limitToUnit(quality),
+                 outline = outlineThrough(corners),
+                 edges = array.from(Edge.new(neckline, leftShoulder.index, expiryIndex)))
+    setup
+
+
+// ════════════════════════════════════════════ PATTERN: CUP AND HANDLE ════════════════════════════════════════════════
+// A U that returns to the price where it began, then a smaller dip. Breaks up through the rim.
+
+CUP_MIN_LENGTH = 20
+CUP_MIN_DEPTH_ATR = 4
+CUP_MIN_FIT = 0.65
+// The cup must turn near its middle. Fractions of its length.
+CUP_EARLIEST_TURN = 0.3
+CUP_LATEST_TURN = 0.7
+HANDLE_MAX_LENGTH = 0.4
+// Fractions of the cup's depth.
+CUP_MAX_RIM_DIFFERENCE = 0.2
+HANDLE_MIN_DIP = 0.1
+HANDLE_MAX_DIP = 0.5
+HANDLE_SMALL_DIP = 0.35
+// How many swings before the handle the left rim may be.
+CUP_MAX_SWINGS_BACK = 17
+
+toCupAndHandle(Candles candles, Swing leftRim, Swing rightRim, float bottom, Swing handle, int now) =>
+    Setup setup = na
+    int cupLength = rightRim.index - leftRim.index
+    float depth = math.min(leftRim.price, rightRim.price) - bottom
+    float handleDip = (rightRim.price - handle.price) / depth
+    bool hasSize = cupLength >= CUP_MIN_LENGTH and depth >= CUP_MIN_DEPTH_ATR * candles.atr.get(rightRim.index)
+    bool hasLevelRim = math.abs(leftRim.price - rightRim.price) <= CUP_MAX_RIM_DIFFERENCE * depth
+    bool hasHandle = (handleDip >= HANDLE_MIN_DIP and handleDip <= HANDLE_MAX_DIP
+         and handle.index - rightRim.index <= HANDLE_MAX_LENGTH * cupLength)
+    if hasSize and hasLevelRim and hasHandle
+        Curve curve = fitCurve(between(candles.close, leftRim.index, rightRim.index))
+        if curve.curvature > 0 and curve.fit >= CUP_MIN_FIT and turnsNearMiddle(curve, CUP_EARLIEST_TURN, CUP_LATEST_TURN)
+            Boundary rim = levelAt(math.max(leftRim.price, rightRim.price))
+            int expiryIndex = handle.index + math.max(10, math.floor(cupLength / 2))
+            float quality = 0.5 + (curve.fit - CUP_MIN_FIT) * 1.2 + (handleDip < HANDLE_SMALL_DIP ? 0.1 : 0)
+            array<chart.point> outline = outlineOf(curve, leftRim.index, cupLength)
+            outline.push(chart.point.from_index(handle.index, handle.price))
+            setup := Setup.new(PatternName.cupAndHandle, Family.bottom, 1, leftRim.index, handle.index, now, expiryIndex,
+                 breakUp = rim,
+                 cancelBelow = levelAt(handle.price),
+                 stopIfUp = handle.price - STOP_ROOM * candles.atr.get(now),
+                 stopIfDown = rim.intercept,
+                 height = depth,
+                 quality = limitToUnit(quality),
+                 outline = outline,
+                 edges = array.from(Edge.new(rim, leftRim.index, expiryIndex)))
+    setup
+
+// Tries each earlier high as the left rim, nearest first, until a high inside the cup rises above the rim.
+findCupAndHandle(Candles candles, array<Swing> swings, int now) =>
+    Setup setup = na
+    int handleAt = swings.size() - 1
+    if handleAt >= 3 and not swings.last().isHigh
+        Swing handle = swings.get(handleAt)
+        Swing rightRim = swings.get(handleAt - 1)
+        float bottom = swings.get(handleAt - 2).price
+        float highestInside = bottom
+        int leftAt = handleAt - 3
+        while leftAt >= math.max(0, handleAt - CUP_MAX_SWINGS_BACK) and na(setup)
+            Swing leftRim = swings.get(leftAt)
+            bool isTooLong = rightRim.index - leftRim.index > MAX_LENGTH
+            if isTooLong or highestInside > math.min(leftRim.price, rightRim.price)
+                break
+            bottom := math.min(bottom, swings.get(leftAt + 1).price)
+            setup := toCupAndHandle(candles, leftRim, rightRim, bottom, handle, now)
+            highestInside := math.max(highestInside, leftRim.price)
+            leftAt -= 2
+    setup
+
+
+// ══════════════════════════════════════════════ PATTERN: STAIRCASE ═══════════════════════════════════════════════════
+// Three higher highs and three higher lows: a rising trend. It has no breakout and no target.
+
+STAIRS_MIN_LENGTH = 10
+// How much higher each high and low must be than the one before, in ATRs.
+STAIRS_MIN_STEP_ATR = 0.3
+
+findStaircase(Candles candles, array<Swing> swings, int now) =>
+    Setup setup = na
+    if swings.size() >= 6
+        array<Swing> steps = lastSwings(swings, 6)
+        Swing first = steps.first()
+        Swing last = steps.last()
+        int length = last.index - first.index
+        float minStep = STAIRS_MIN_STEP_ATR * candles.atr.get(last.index)
+        // Highs and lows alternate, so the previous swing of the same kind is two back.
+        bool keepsRising = true
+        for i = 2 to 5
+            keepsRising := keepsRising and steps.get(i).price - steps.get(i - 2).price >= minStep
+        if keepsRising and length >= STAIRS_MIN_LENGTH and length <= MAX_LENGTH
+            float lastLow = last.isHigh ? steps.get(4).price : last.price
+            setup := Setup.new(PatternName.ascendingStaircase, Family.risingStairs, 1, first.index, last.index, now,
+                 expiryIndex = last.index + math.max(15, math.floor(length / 2)),
+                 cancelBelow = levelAt(lastLow),
+                 stopIfUp = lastLow - STOP_ROOM * candles.atr.get(now),
+                 stopIfDown = lastLow,
+                 height = 0,
+                 quality = 0.6,
+                 outline = outlineThrough(steps),
+                 edges = array.new<Edge>())
+    setup
+
+
+// ═════════════════════════════════════════════ PATTERN: ROUNDED TOP ══════════════════════════════════════════════════
+// Closes that follow an upside-down U after a rise. Breaks down through the rim, the price where the curve began.
+
+ROUNDED_MIN_FIT = 0.8
+// The curve must turn near its middle. Fractions of its width.
+ROUNDED_EARLIEST_TURN = 0.35
+ROUNDED_LATEST_TURN = 0.65
+// Minimum depth at 45 candles. Wider curves must be deeper, as random drift grows with the square root of time.
+ROUNDED_MIN_DEPTH_ATR = 3
+ROUNDED_REFERENCE_WIDTH = 45
+// How far back towards the rim price must have come, as a fraction of the depth.
+ROUNDED_MIN_RETURN = 0.6
+
+// Looks for curves of one width. It keeps sums over the last `width` closes up to date, because adding them all up again
+// on every candle would make the indicator too slow for TradingView. Age counts candles back from the newest.
+type RoundedFinder
+    int width
+    int nextSearch
+    float sum = 0
+    float sumByAge = 0
+    float sumByAgeSquared = 0
+    float sumOfSquares = 0
+
+newRoundedFinder(int width) =>
+    RoundedFinder.new(width, nextSearch = width + math.floor(width / 2))
+
+// Every close becomes one candle older, the newest joins at age 0, and the one past the width drops out.
+method slide(RoundedFinder this, array<float> closes, int now) =>
+    int width = this.width
+    float newest = closes.get(now)
+    float dropped = now >= width ? closes.get(now - width) : 0
+    this.sumByAgeSquared += 2 * this.sumByAge + this.sum - width * width * dropped
+    this.sumByAge += this.sum - width * dropped
+    this.sum += newest - dropped
+    this.sumOfSquares += newest * newest - dropped * dropped
+
+method curve(RoundedFinder this) =>
+    float middle = (this.width - 1) / 2
+    float sumXY = middle * this.sum - this.sumByAge
+    float sumX2Y = middle * middle * this.sum - 2 * middle * this.sumByAge + this.sumByAgeSquared
+    solveCurve(this.width, this.sum, sumXY, sumX2Y, this.sumOfSquares)
+
+toRoundedTop(Candles candles, Curve curve, int width, int now) =>
+    Setup setup = na
+    int startIndex = now - width + 1
+    float rim = between(candles.close, startIndex, startIndex + math.floor(width / 8) - 1).min()
+    float crown = curve.at(curve.turningPoint * (width - 1))
+    float depth = crown - rim
+    float minDepth = ROUNDED_MIN_DEPTH_ATR * candles.atr.get(now) * math.sqrt(width / ROUNDED_REFERENCE_WIDTH)
+    float lastClose = candles.close.get(now)
+    bool cameBack = crown - lastClose >= ROUNDED_MIN_RETURN * depth and lastClose > rim
+    bool roseBefore = candles.close.get(startIndex) > candles.close.get(startIndex - math.floor(width / 2))
+    if depth >= minDepth and cameBack and roseBefore
+        float recentHigh = between(candles.high, now - math.floor(width / 4) + 1, now).max()
+        int expiryIndex = now + math.max(8, math.round(width / 3))
+        setup := Setup.new(PatternName.roundedTop, Family.top, -1, startIndex, now, now, expiryIndex,
+             breakDown = levelAt(rim),
+             cancelAbove = levelAt(between(candles.high, startIndex, now).max()),
+             stopIfUp = rim,
+             stopIfDown = recentHigh + STOP_ROOM * candles.atr.get(now),
+             height = depth,
+             quality = limitToUnit(0.5 + (curve.fit - ROUNDED_MIN_FIT) * 2.5),
+             outline = outlineOf(curve, startIndex, width - 1),
+             edges = array.from(Edge.new(levelAt(rim), startIndex, expiryIndex)))
+    setup
+
+method findNext(RoundedFinder this, Candles candles, int now) =>
+    Setup setup = na
+    this.slide(candles.close, now)
+    if now >= this.nextSearch
+        Curve curve = this.curve()
+        bool isTop = curve.curvature < 0 and curve.fit >= ROUNDED_MIN_FIT
+        if isTop and turnsNearMiddle(curve, ROUNDED_EARLIEST_TURN, ROUNDED_LATEST_TURN)
+            setup := toRoundedTop(candles, curve, this.width, now)
+        // Right after a find, the next candles would only show the same curve again.
+        this.nextSearch := na(setup) ? now + 1 : now + math.floor(this.width / 2)
+    setup
+
+
+// ════════════════════════════════════════════ UPSIDE-DOWN PATTERNS ═══════════════════════════════════════════════════
+// Every rule above is written for one direction. The opposite pattern is found by running the same rule on an upside-down
+// chart, where every price is negative, and turning the result back over.
+
+upsideDownName(PatternName name) =>
+    switch name
+        PatternName.ascendingTriangle => PatternName.descendingTriangle
+        PatternName.risingWedge => PatternName.fallingWedge
+        PatternName.bullFlag => PatternName.bearFlag
+        PatternName.doubleTop => PatternName.doubleBottom
+        PatternName.roundedTop => PatternName.roundedBottom
+        PatternName.ascendingStaircase => PatternName.descendingStaircase
+        => name
+
+upsideDownFamily(Family family) =>
+    switch family
+        Family.top => Family.bottom
+        Family.risingStairs => Family.fallingStairs
+        => family
+
+flipSwings(array<Swing> swings) =>
+    array<Swing> flipped = array.new<Swing>()
+    for swing in swings
+        flipped.push(Swing.new(swing.index, -swing.price, not swing.isHigh))
+    flipped
+
+flipBoundary(Boundary boundary) =>
+    Boundary flipped = na
+    if not na(boundary)
+        flipped := Boundary.new(-boundary.intercept, -boundary.slope)
+    flipped
+
+flipOutline(array<chart.point> outline) =>
+    array<chart.point> flipped = array.new<chart.point>()
+    for point in outline
+        flipped.push(chart.point.from_index(point.index, -point.price))
+    flipped
+
+flipEdges(array<Edge> edges) =>
+    array<Edge> flipped = array.new<Edge>()
+    for edge in edges
+        flipped.push(Edge.new(flipBoundary(edge.boundary), edge.fromIndex, edge.toIndex))
+    flipped
+
+flipSetup(Setup setup) =>
+    Setup.new(upsideDownName(setup.name), upsideDownFamily(setup.family), -setup.direction,
+         setup.startIndex, setup.endIndex, setup.readyIndex, setup.expiryIndex,
+         breakUp = flipBoundary(setup.breakDown),
+         breakDown = flipBoundary(setup.breakUp),
+         cancelAbove = flipBoundary(setup.cancelBelow),
+         cancelBelow = flipBoundary(setup.cancelAbove),
+         stopIfUp = -setup.stopIfDown,
+         stopIfDown = -setup.stopIfUp,
+         height = setup.height,
+         quality = setup.quality,
+         outline = flipOutline(setup.outline),
+         edges = flipEdges(setup.edges))
+
+
+// ═════════════════════════════════════════════ FINDING NEW PATTERNS ══════════════════════════════════════════════════
+
+// Clearest pattern first. Equally clear ones go by the older start.
+insertByQuality(array<Setup> setups, Setup setup) =>
+    int position = 0
+    for other in setups
+        bool comesFirst = other.quality > setup.quality or (other.quality == setup.quality and other.startIndex <= setup.startIndex)
+        if not comesFirst
+            break
+        position += 1
+    setups.insert(position, setup)
+
+addIfFound(array<Setup> setups, Setup setup) =>
+    if not na(setup)
+        insertByQuality(setups, setup)
+
+addFlippedIfFound(array<Setup> setups, Setup setup) =>
+    // A symmetrical triangle is the same shape upside down, so the search on the normal chart already has it.
+    if not na(setup)
+        if setup.name != PatternName.symmetricalTriangle
+            insertByQuality(setups, flipSetup(setup))
+
+// Every pattern that a new swing completed.
+addSwingPatterns(array<Setup> setups, Candles candles, Candles flippedCandles, array<Swing> swings, int now) =>
+    // The cup looks back further than any other pattern.
+    array<Swing> recentSwings = lastSwings(swings, math.min(swings.size(), CUP_MAX_SWINGS_BACK + 1))
+    array<Swing> flippedSwings = flipSwings(recentSwings)
+    addIfFound(setups, findChannelPattern(candles, recentSwings, now))
+    addFlippedIfFound(setups, findChannelPattern(flippedCandles, flippedSwings, now))
+    addIfFound(setups, findDoubleTop(candles, recentSwings, now))
+    addFlippedIfFound(setups, findDoubleTop(flippedCandles, flippedSwings, now))
+    addIfFound(setups, findHeadAndShoulders(candles, recentSwings, now))
+    addIfFound(setups, findCupAndHandle(candles, recentSwings, now))
+    addIfFound(setups, findStaircase(candles, recentSwings, now))
+    addFlippedIfFound(setups, findStaircase(flippedCandles, flippedSwings, now))
+
+
+// ══════════════════════════════════════════════ FOLLOWING PATTERNS ═══════════════════════════════════════════════════
+
+// After the breakout candle, this many more must close beyond the line.
+CONFIRM_CANDLES = 2
+// A close counts as past a line only beyond this distance, in ATRs.
+BREAKOUT_ROOM = 0.1
+// A trade may run for as many candles as the pattern took to form, within these limits.
+MIN_HOLD = 20
+MAX_HOLD = 60
+// Two patterns that share more than this part of their candles are the same one.
+SAME_PATTERN_OVERLAP = 0.5
+// A finished pattern keeps lookalikes away for this many candles.
+MEMORY_CANDLES = 5
+
+// How far `price` is past `level` in the given direction. Negative = on the wrong side.
+past(float price, float level, int direction) =>
+    (price - level) * direction
+
+method finish(Pattern this, int now, Ending ending) =>
+    this.endIndex := now
+    this.ending := ending
+
+closesAbove(Boundary boundary, Candles candles, int now) =>
+    bool result = false
+    if not na(boundary)
+        result := candles.close.get(now) > boundary.at(now) + BREAKOUT_ROOM * candles.atr.get(now)
+    result
+
+closesBelow(Boundary boundary, Candles candles, int now) =>
+    bool result = false
+    if not na(boundary)
+        result := candles.close.get(now) < boundary.at(now) - BREAKOUT_ROOM * candles.atr.get(now)
+    result
+
+method breakOut(Pattern this, Candles candles, int now, int direction) =>
+    Setup setup = this.setup
+    Boundary brokenLine = direction > 0 ? setup.breakUp : setup.breakDown
+    this.direction := direction
+    this.breakoutIndex := now
+    this.breakoutPrice := brokenLine.at(now)
+    this.target := this.breakoutPrice + direction * setup.height
+    this.stop := direction > 0 ? setup.stopIfUp : setup.stopIfDown
+    if past(candles.close.get(now), this.target, direction) >= 0
+        this.finish(now, Ending.target)
+
+method waitForBreakout(Pattern this, Candles candles, int now) =>
+    Setup setup = this.setup
+    if now > setup.expiryIndex
+        this.finish(now, Ending.expired)
+    else if closesAbove(setup.breakUp, candles, now)
+        this.breakOut(candles, now, 1)
+    else if closesBelow(setup.breakDown, candles, now)
+        this.breakOut(candles, now, -1)
+    else if closesAbove(setup.cancelAbove, candles, now) or closesBelow(setup.cancelBelow, candles, now)
+        this.finish(now, Ending.cancelled)
+
+method followBreakout(Pattern this, Candles candles, int now) =>
+    float bestPrice = this.direction > 0 ? candles.high.get(now) : candles.low.get(now)
+    float worstPrice = this.direction > 0 ? candles.low.get(now) : candles.high.get(now)
+    int candlesHeld = now - this.breakoutIndex
+    int maxHold = math.max(MIN_HOLD, math.min(MAX_HOLD, this.setup.endIndex - this.setup.startIndex))
+    bool isBackInside = past(candles.close.get(now), this.breakoutPrice, this.direction) < 0
+    // When one candle touched both, assume the stop came first.
+    Ending ending = switch
+        past(worstPrice, this.stop, this.direction) <= 0 => Ending.stop
+        past(bestPrice, this.target, this.direction) >= 0 => Ending.target
+        candlesHeld <= CONFIRM_CANDLES and isBackInside => Ending.failed
+        candlesHeld >= maxHold => Ending.timeout
+    if candlesHeld == CONFIRM_CANDLES and na(ending)
+        this.confirmedIndex := now
+    if not na(ending)
+        this.finish(now, ending)
+
+// Moves a pattern on by one closed candle.
+method advance(Pattern this, Candles candles, int now) =>
+    if na(this.breakoutIndex)
+        this.waitForBreakout(candles, now)
+    else
+        this.followBreakout(candles, now)
+
+isSamePattern(Setup older, Setup newer) =>
+    int shared = math.min(older.endIndex, newer.endIndex) - math.max(older.startIndex, newer.startIndex)
+    int combined = math.max(older.endIndex, newer.endIndex) - math.min(older.startIndex, newer.startIndex)
+    older.family == newer.family and shared > 0 and shared > SAME_PATTERN_OVERLAP * combined
+
+// Whether an older pattern stays, so that a new lookalike must be ignored.
+method keepsItsPlace(Pattern this, int now) =>
+    if this.setup.readyIndex == now
+        true
+    else if not na(this.endIndex)
+        // A failed breakout frees the place: the pattern often breaks for real a few candles later.
+        this.ending != Ending.replaced and this.ending != Ending.failed
+    else
+        not na(this.breakoutIndex)
+
+// Adds a new pattern, unless a lookalike keeps its place. A newer reading replaces an older one that has not broken out.
+addPattern(array<Pattern> patterns, Setup setup, Candles candles, int now) =>
+    array<Pattern> lookalikes = array.new<Pattern>()
+    bool isTaken = false
+    for older in patterns
+        if isSamePattern(older.setup, setup)
+            lookalikes.push(older)
+            isTaken := isTaken or older.keepsItsPlace(now)
+    if not isTaken
+        for older in lookalikes
+            if na(older.endIndex)
+                older.finish(now, Ending.replaced)
+        Pattern newest = Pattern.new(setup, setup.direction)
+        newest.advance(candles, now)
+        patterns.push(newest)
+
+withoutOldPatterns(array<Pattern> patterns, int now) =>
+    array<Pattern> remembered = array.new<Pattern>()
+    for pattern in patterns
+        if na(pattern.endIndex) or pattern.endIndex + MEMORY_CANDLES >= now
+            remembered.push(pattern)
+    remembered
+
+
+// ══════════════════════════════════════════════ READING THE CHART ════════════════════════════════════════════════════
+
+// A pattern without a breakout is `waiting` once price is this close to its line, in ATRs.
+WAITING_DISTANCE_ATR = 1
+// The entry of a confirmed pattern is missed after this many candles, or past this part of the way to its target.
+ENTRY_WINDOW = 5
+MISSED_PROGRESS = 0.5
+// Patterns disagree when the weaker side weighs more than this part of the stronger side.
+CONFLICT_RATIO = 0.6
+
+// How much a pattern counts towards the answer.
+phaseWeight(Phase phase) =>
+    switch phase
+        Phase.confirmed => 1.0
+        Phase.confirming => 0.8
+        Phase.waiting => 0.5
+        Phase.forming => 0.35
+        Phase.trend => 0.25
+
+// The prices to watch at candle `index`.
+method levelsAt(Pattern this, int index) =>
+    Setup setup = this.setup
+    Levels levels = Levels.new()
+    if not na(this.breakoutIndex)
+        levels.breakUp := this.direction > 0 ? this.breakoutPrice : na
+        levels.breakDown := this.direction < 0 ? this.breakoutPrice : na
+        levels.target := this.target
+        levels.stop := this.stop
+    else
+        if not na(setup.breakUp) and setup.direction >= 0
+            levels.breakUp := setup.breakUp.at(index)
+        if not na(setup.breakDown) and setup.direction <= 0
+            levels.breakDown := setup.breakDown.at(index)
+        // Without a direction there is no trade to plan yet.
+        if setup.direction > 0 and not na(levels.breakUp)
+            levels.target := levels.breakUp + setup.height
+            levels.stop := setup.stopIfUp
+        if setup.direction < 0 and not na(levels.breakDown)
+            levels.target := levels.breakDown - setup.height
+            levels.stop := setup.stopIfDown
+    levels
+
+method isTrend(Setup this) =>
+    this.family == Family.risingStairs or this.family == Family.fallingStairs
+
+method phaseNow(Pattern this, float typicalMove) =>
+    Levels levels = this.levelsAt(bar_index)
+    float nearEnough = WAITING_DISTANCE_ATR * typicalMove
+    bool isNear = math.abs(close - levels.breakUp) <= nearEnough or math.abs(close - levels.breakDown) <= nearEnough
+    if this.setup.isTrend()
+        Phase.trend
+    else if not na(this.confirmedIndex)
+        Phase.confirmed
+    else if not na(this.breakoutIndex)
+        Phase.confirming
+    else if isNear
+        Phase.waiting
+    else
+        Phase.forming
+
+// Whether a confirmed pattern has nothing left to enter. Price right now counts, even while its candle is still open.
+method isEntryMissed(Pattern this, int lastClosed) =>
+    bool isMissed = false
+    if not na(this.confirmedIndex)
+        float bestPrice = this.direction > 0 ? high : low
+        float worstPrice = this.direction > 0 ? low : high
+        float wayDone = past(close, this.breakoutPrice, this.direction) / past(this.target, this.breakoutPrice, this.direction)
+        bool isOver = (past(worstPrice, this.stop, this.direction) <= 0
+             or past(bestPrice, this.target, this.direction) >= 0)
+        isMissed := isOver or wayDone > MISSED_PROGRESS or lastClosed - this.confirmedIndex > ENTRY_WINDOW
+    isMissed
+
+insertByWeight(array<Pattern> patterns, Pattern pattern) =>
+    int position = 0
+    for other in patterns
+        if other.weight < pattern.weight
+            break
+        position += 1
+    patterns.insert(position, pattern)
+
+weightTowards(array<Pattern> patterns, int direction) =>
+    float total = 0
+    for pattern in patterns
+        total += pattern.direction == direction ? pattern.weight : 0
+    total
+
+readPatterns(array<Pattern> patterns, float typicalMove, int lastClosed) =>
+    array<Pattern> active = array.new<Pattern>()
+    for pattern in patterns
+        if na(pattern.endIndex) and not pattern.isEntryMissed(lastClosed)
+            pattern.phase := pattern.phaseNow(typicalMove)
+            pattern.weight := phaseWeight(pattern.phase) * pattern.setup.quality
+            insertByWeight(active, pattern)
+
+    float upWeight = weightTowards(active, 1)
+    float downWeight = weightTowards(active, -1)
+    int direction = int(math.sign(upWeight - downWeight))
+    bool hasConflict = math.min(upWeight, downWeight) > CONFLICT_RATIO * math.max(upWeight, downWeight)
+    Pattern lead = active.size() > 0 ? active.first() : na
+    for pattern in active
+        if not hasConflict and pattern.direction == direction
+            lead := pattern
+            break
+    Reading.new(active, lead, hasConflict)
+
+method isEntryOpen(Reading this) =>
+    bool isOpen = false
+    if not na(this.lead)
+        isOpen := this.lead.phase == Phase.confirmed and not this.hasConflict
+    isOpen
+
+
+// ═══════════════════════════════════════════════════ WORDING ═════════════════════════════════════════════════════════
+
+directionText(int direction) =>
+    direction > 0 ? "▲ ขึ้น" : direction < 0 ? "▼ ลง" : "▲▼ ขึ้นหรือลงก็ได้"
+
+priceText(float price) =>
+    str.tostring(price, format.mintick)
+
+// What each pattern looks like, and what textbooks expect from it.
+describePattern(PatternName name) =>
+    switch name
+        PatternName.ascendingTriangle => "ยอดหยุดที่ราคาเดิมซ้ำ ๆ แต่ฐานยกสูงขึ้นเรื่อย ๆ จนกราฟแคบลงเป็นสามเหลี่ยม\n\nคนยอมซื้อแพงขึ้นทุกรอบ ตำราจึงมองว่ามักทะลุขึ้น แต่ทะลุลงก็ได้"
+        PatternName.descendingTriangle => "ฐานหยุดที่ราคาเดิมซ้ำ ๆ แต่ยอดต่ำลงเรื่อย ๆ จนกราฟแคบลงเป็นสามเหลี่ยม\n\nคนยอมขายถูกลงทุกรอบ ตำราจึงมองว่ามักทะลุลง แต่ทะลุขึ้นก็ได้"
+        PatternName.symmetricalTriangle => "ยอดต่ำลงและฐานสูงขึ้นพร้อมกัน ราคาจึงถูกบีบเข้าหากันเป็นสามเหลี่ยม\n\nแรงซื้อกับแรงขายสูสีกัน ตำรามองว่ามักไปต่อทางเดิมก่อนเข้าสามเหลี่ยม แต่ทะลุได้ทั้งสองทาง"
+        PatternName.risingWedge => "ราคายังขึ้นอยู่ แต่ยอดขึ้นช้ากว่าฐาน เส้นบนกับเส้นล่างจึงบีบเข้าหากัน\n\nแรงซื้อเริ่มหมด ตำราจึงมองว่ามักทะลุลง"
+        PatternName.fallingWedge => "ราคายังลงอยู่ แต่ฐานลงช้ากว่ายอด เส้นบนกับเส้นล่างจึงบีบเข้าหากัน\n\nแรงขายเริ่มหมด ตำราจึงมองว่ามักทะลุขึ้น"
+        PatternName.bullFlag => "ราคาพุ่งขึ้นแรงเหมือนเสาธง แล้วพักตัวลงช้า ๆ ระหว่างเส้นขนานสองเส้นเหมือนผืนธง\n\nเป็นการพักระหว่างทางขึ้น ตำราจึงมองว่ามักทะลุขึ้นไปต่อ"
+        PatternName.bearFlag => "ราคาดิ่งลงแรงเหมือนเสาธง แล้วเด้งขึ้นช้า ๆ ระหว่างเส้นขนานสองเส้นเหมือนผืนธง\n\nเป็นการพักระหว่างทางลง ตำราจึงมองว่ามักทะลุลงไปต่อ"
+        PatternName.doubleTop => "ราคาขึ้นไปชนระดับเดิมสองครั้งแล้วผ่านไม่ได้ หน้าตาเหมือนตัว M\n\nแรงซื้อดันไม่ผ่านถึงสองรอบ ตำราจึงมองว่ามักกลับตัวลง เมื่อหลุดจุดต่ำสุดตรงกลาง"
+        PatternName.doubleBottom => "ราคาลงไปแตะระดับเดิมสองครั้งแล้วไม่หลุด หน้าตาเหมือนตัว W\n\nแรงขายกดไม่ลงถึงสองรอบ ตำราจึงมองว่ามักกลับตัวขึ้น เมื่อผ่านจุดสูงสุดตรงกลาง"
+        PatternName.headAndShoulders => "มีสามยอด ยอดกลางสูงสุดเหมือนหัว สองข้างเตี้ยกว่าเหมือนไหล่ เส้นที่ลากผ่านจุดต่ำระหว่างยอดเรียกว่า neckline\n\nยอดสุดท้ายขึ้นไม่ถึงยอดกลาง แปลว่าแรงซื้ออ่อนลง ตำราจึงมองว่ามักกลับตัวลง เมื่อหลุด neckline"
+        PatternName.roundedTop => "ราคาขึ้นช้าลงเรื่อย ๆ แล้วโค้งกลับลงมาเหมือนชามคว่ำ\n\nแรงซื้อค่อย ๆ เปลี่ยนเป็นแรงขาย ตำราจึงมองว่ามักลงต่อ เมื่อหลุดขอบชาม"
+        PatternName.roundedBottom => "ราคาลงช้าลงเรื่อย ๆ แล้วโค้งกลับขึ้นมาเหมือนก้นชาม\n\nแรงขายค่อย ๆ เปลี่ยนเป็นแรงซื้อ ตำราจึงมองว่ามักขึ้นต่อ เมื่อผ่านขอบชาม"
+        PatternName.cupAndHandle => "ราคาลงแล้วโค้งกลับขึ้นมาที่เดิมเหมือนถ้วย จากนั้นย่อลงเล็กน้อยเหมือนหูจับ\n\nแรงขายรอบหลังเบากว่ารอบแรก ตำราจึงมองว่ามักขึ้นต่อ เมื่อผ่านขอบถ้วย"
+        PatternName.ascendingStaircase => "ยอดและฐานสูงขึ้นทีละขั้นเหมือนบันได\n\nบอกแค่ว่ากำลังเป็นขาขึ้น ไม่มีเส้นให้ทะลุ จึงไม่มีจุดเข้า"
+        PatternName.descendingStaircase => "ยอดและฐานต่ำลงทีละขั้นเหมือนบันได\n\nบอกแค่ว่ากำลังเป็นขาลง ไม่มีเส้นให้ทะลุ จึงไม่มีจุดเข้า"
+
+// The answer to "is this the moment to enter?".
+describeEntry(Reading reading) =>
+    if reading.isEntryOpen()
+        "ถึงจุดเข้าแล้ว " + directionText(reading.lead.direction)
+    else if na(reading.lead)
+        "ไม่มีจุดเข้า"
+    else if reading.lead.phase == Phase.trend and not reading.hasConflict
+        "ไม่มีจุดเข้า"
+    else
+        "ยังไม่ถึงจุดเข้า"
+
+// What to wait for until then.
+describeAdvice(Reading reading, Levels levels, int lastClosed) =>
+    if na(reading.lead)
+        "ไม่มี pattern ในกราฟนี้"
+    else if reading.hasConflict
+        "รอก่อน pattern ที่เจอชี้ไปคนละทาง"
+    else
+        Pattern lead = reading.lead
+        string closePastLine = lead.direction > 0
+             ? "ปิดเหนือ " + priceText(levels.breakUp)
+             : "ปิดใต้ " + priceText(levels.breakDown)
+        switch lead.phase
+            Phase.trend => "เป็นแค่แนวโน้ม ไม่มี Breakout ให้รอ"
+            Phase.confirmed => "ยืนยันครบ " + str.tostring(CONFIRM_CANDLES) + " แท่งแล้ว"
+            Phase.confirming => "ทะลุแล้ว รอ" + closePastLine + " อีก " + str.tostring(CONFIRM_CANDLES - (lastClosed - lead.breakoutIndex)) + " แท่ง"
+            => lead.direction == 0 ? "รอแท่งปิดเลยเส้น Breakout ▲ หรือ ▼" : "รอแท่ง" + closePastLine
+
+describeTrade(Trade trade) =>
+    Pattern pattern = trade.pattern
+    (str.tostring(pattern.setup.name) + " pattern: " + directionText(pattern.direction)
+         + "\nราคาเข้า " + priceText(trade.entryPrice)
+         + "\nTarget " + priceText(pattern.target)
+         + "\nStop loss " + priceText(pattern.stop))
+
+describeRecord(Record record) =>
+    if record.trades == 0
+        "ยังไม่มี"
+    else
+        string sign = record.total > 0 ? "+" : ""
+        "ชนะ " + str.tostring(record.wins) + " จาก " + str.tostring(record.trades) + " ครั้ง รวม " + sign + priceText(record.total)
+
+
+// ═══════════════════════════════════════════════════ DRAWING ═════════════════════════════════════════════════════════
+
+UP_COLOR = #089981
+DOWN_COLOR = #f23645
+PATTERN_COLOR = #2962ff
+QUIET_COLOR = #787b86
+ZONE_TRANSPARENCY = 82
+// How far the price lines of the leading pattern reach past the last candle.
+LEVEL_CANDLES = 12
+MAX_LISTED_PATTERNS = 5
+// Besides the patterns: entry, advice, two breakouts, target, stop and the record.
+PANEL_ROWS = MAX_LISTED_PATTERNS + 7
+
+// What is drawn for the leading pattern, kept so that it can be removed again.
+type LeadDrawing
+    array<line> lines
+    array<label> labels
+    polyline outline = na
+
+method clear(LeadDrawing this) =>
+    for drawnLine in this.lines
+        drawnLine.delete()
+    for drawnLabel in this.labels
+        drawnLabel.delete()
+    this.lines.clear()
+    this.labels.clear()
+    this.outline.delete()
+
+method drawLevel(LeadDrawing this, string name, float price, color levelColor) =>
+    if not na(price)
+        int endIndex = bar_index + LEVEL_CANDLES
+        this.lines.push(line.new(bar_index, price, endIndex, price, color = levelColor, style = line.style_dashed))
+        this.labels.push(label.new(endIndex, price, name + " " + priceText(price), style = label.style_label_left,
+             color = levelColor, textcolor = color.white, size = size.small))
+
+method draw(LeadDrawing this, Pattern lead, Levels levels) =>
+    Setup setup = lead.setup
+    for edge in setup.edges
+        // Past the breakout the line has done its job.
+        int toIndex = na(lead.breakoutIndex) ? edge.toIndex : math.min(edge.toIndex, lead.breakoutIndex)
+        this.lines.push(line.new(edge.fromIndex, edge.boundary.at(edge.fromIndex), toIndex, edge.boundary.at(toIndex),
+             color = PATTERN_COLOR, width = 2))
+    if setup.outline.size() > 0
+        this.outline := polyline.new(setup.outline, line_color = PATTERN_COLOR, line_width = 2)
+    this.drawLevel("Breakout ▲", levels.breakUp, PATTERN_COLOR)
+    this.drawLevel("Breakout ▼", levels.breakDown, PATTERN_COLOR)
+    this.drawLevel("Target", levels.target, UP_COLOR)
+    this.drawLevel("Stop loss", levels.stop, DOWN_COLOR)
+
+newZone(int index, float fromPrice, float toPrice, color zoneColor) =>
+    box.new(index, math.max(fromPrice, toPrice), index + 1, math.min(fromPrice, toPrice),
+         border_color = na, bgcolor = color.new(zoneColor, ZONE_TRANSPARENCY))
+
+// Marks an entry on its candle and starts the zones of what it can gain and lose.
+enter(Pattern pattern, int now) =>
+    pattern.wasEntered := true
+    Trade trade = Trade.new(pattern, now, close,
+         gainZone = newZone(now, close, pattern.target, UP_COLOR),
+         lossZone = newZone(now, close, pattern.stop, DOWN_COLOR))
+    bool isUp = pattern.direction > 0
+    label.new(now, isUp ? low : high, isUp ? "▲" : "▼", tooltip = describeTrade(trade),
+         style = isUp ? label.style_label_up : label.style_label_down,
+         color = isUp ? UP_COLOR : DOWN_COLOR, textcolor = color.white, size = size.small)
+    trade
+
+fillRow(table panel, int row, string name, string value, color valueColor, string tip) =>
+    panel.cell(0, row, name, text_color = chart.fg_color, text_halign = text.align_left, text_size = size.small, tooltip = tip)
+    panel.cell(1, row, value, text_color = valueColor, text_halign = text.align_right, text_size = size.small, tooltip = tip)
+
+fillWideRow(table panel, int row, string value, color textColor, color background, string textSize) =>
+    panel.cell(0, row, value, text_color = textColor, bgcolor = background, text_size = textSize)
+    panel.merge_cells(0, row, 1, row)
+
+fillPanel(table panel, Reading reading, Levels levels, Record record, int lastClosed) =>
+    panel.clear(0, 0, 1, PANEL_ROWS - 1)
+    bool isOpen = reading.isEntryOpen()
+    color entryColor = not isOpen ? QUIET_COLOR : reading.lead.direction > 0 ? UP_COLOR : DOWN_COLOR
+    fillWideRow(panel, 0, describeEntry(reading), color.white, entryColor, size.normal)
+    fillWideRow(panel, 1, describeAdvice(reading, levels, lastClosed), chart.fg_color, na, size.small)
+    int row = 2
+    for [position, pattern] in reading.patterns
+        if position < MAX_LISTED_PATTERNS
+            string state = directionText(pattern.direction) + " · " + str.tostring(pattern.phase)
+            color stateColor = isOpen and pattern.phase == Phase.confirmed ? entryColor : QUIET_COLOR
+            fillRow(panel, row, str.tostring(pattern.setup.name) + " pattern", state, stateColor, describePattern(pattern.setup.name))
+            row += 1
+    if not na(levels.breakUp)
+        fillRow(panel, row, "Breakout ▲", priceText(levels.breakUp), PATTERN_COLOR, "")
+        row += 1
+    if not na(levels.breakDown)
+        fillRow(panel, row, "Breakout ▼", priceText(levels.breakDown), PATTERN_COLOR, "")
+        row += 1
+    if not na(levels.target)
+        fillRow(panel, row, "Target", priceText(levels.target), UP_COLOR, "")
+        row += 1
+    if not na(levels.stop)
+        fillRow(panel, row, "Stop loss", priceText(levels.stop), DOWN_COLOR, "")
+        row += 1
+    fillRow(panel, row, "ผลก่อนหัก spread", describeRecord(record), chart.fg_color,
+         "ทุกจุดเข้าที่จบไปแล้วบนกราฟนี้ เข้าตอนแท่งที่ยืนยันปิด ออกที่ Target, Stop loss หรือเมื่อหมดเวลา\n\nรวม = ราคาที่ได้และเสียบวกกันทั้งหมด ยังไม่หัก spread")
+
+
+// ═══════════════════════════════════════════════════ TRADES ══════════════════════════════════════════════════════════
+
+// Price can jump over the stop between candles, so the loss may be larger than planned.
+exitPriceOf(Pattern pattern) =>
+    switch pattern.ending
+        Ending.target => pattern.target
+        Ending.stop => pattern.direction > 0 ? math.min(open, pattern.stop) : math.max(open, pattern.stop)
+        => close
+
+method add(Record this, float profit) =>
+    this.trades += 1
+    this.wins += profit > 0 ? 1 : 0
+    this.total += profit
+
+// Stretches the zones of running trades to this candle, and records the trades that ended on it.
+followTrades(array<Trade> trades, Record record, int now) =>
+    array<Trade> running = array.new<Trade>()
+    for trade in trades
+        Pattern pattern = trade.pattern
+        trade.gainZone.set_right(now)
+        trade.lossZone.set_right(now)
+        if na(pattern.endIndex)
+            running.push(trade)
+        else
+            record.add(past(exitPriceOf(pattern), trade.entryPrice, pattern.direction))
+    running
+
+
+// ════════════════════════════════════════════════ EVERY CANDLE ═══════════════════════════════════════════════════════
+
+var array<float> volumes = array.new<float>()
+var array<float> atrs = array.new<float>()
+var Candles candles = newCandles(volumes, atrs)
+var Candles flippedCandles = newCandles(volumes, atrs)
+// Small, medium and large patterns.
+var array<SwingFinder> swingFinders = array.from(
+     SwingFinder.new(1.5, array.new<Swing>()),
+     SwingFinder.new(2.5, array.new<Swing>()),
+     SwingFinder.new(4.0, array.new<Swing>()))
+var array<int> roundedWidths = array.from(30, 45, 65, 90, 130)
+var array<RoundedFinder> topFinders = array.new<RoundedFinder>()
+var array<RoundedFinder> bottomFinders = array.new<RoundedFinder>()
+if barstate.isfirst
+    for width in roundedWidths
+        topFinders.push(newRoundedFinder(width))
+        bottomFinders.push(newRoundedFinder(width))
+
+var array<Pattern> patterns = array.new<Pattern>()
+var array<Trade> openTrades = array.new<Trade>()
+var Record record = Record.new()
+var float atr = 0
+
+// Only closed candles can create, confirm or end a pattern.
+if barstate.isconfirmed
+    ATR_CANDLES = 14
+    float previousClose = candles.close.size() > 0 ? candles.close.last() : open
+    float trueRange = math.max(high, previousClose) - math.min(low, previousClose)
+    atr += (trueRange - atr) / math.min(bar_index + 1, ATR_CANDLES)
+    candles.addPrices(high, low, close)
+    flippedCandles.addPrices(-low, -high, -close)
+    volumes.push(nz(volume))
+    atrs.push(atr)
+
+    array<Setup> setups = array.new<Setup>()
+    for finder in swingFinders
+        if finder.findNext(candles, bar_index)
+            addSwingPatterns(setups, candles, flippedCandles, finder.swings, bar_index)
+    for finder in topFinders
+        addIfFound(setups, finder.findNext(candles, bar_index))
+    for finder in bottomFinders
+        addFlippedIfFound(setups, finder.findNext(flippedCandles, bar_index))
+
+    patterns := withoutOldPatterns(patterns, bar_index)
+    for pattern in patterns
+        if na(pattern.endIndex)
+            pattern.advance(candles, bar_index)
+    for setup in setups
+        addPattern(patterns, setup, candles, bar_index)
+    openTrades := followTrades(openTrades, record, bar_index)
+
+int lastClosed = barstate.isconfirmed ? bar_index : bar_index - 1
+Reading reading = readPatterns(patterns, atr, lastClosed)
+
+if barstate.isconfirmed and reading.isEntryOpen()
+    if not reading.lead.wasEntered
+        Trade trade = enter(reading.lead, bar_index)
+        openTrades.push(trade)
+        alert(syminfo.ticker + " " + timeframe.period + " ถึงจุดเข้าแล้ว\n" + describeTrade(trade), alert.freq_once_per_bar_close)
+
+var LeadDrawing drawing = LeadDrawing.new(array.new<line>(), array.new<label>())
+var table panel = table.new(position.top_right, 2, PANEL_ROWS, bgcolor = chart.bg_color,
+     frame_color = QUIET_COLOR, frame_width = 1)
+if barstate.islast
+    Levels levels = na(reading.lead) ? Levels.new() : reading.lead.levelsAt(lastClosed + 1)
+    drawing.clear()
+    if not na(reading.lead)
+        drawing.draw(reading.lead, levels)
+    fillPanel(panel, reading, levels, record, lastClosed)

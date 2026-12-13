@@ -1,71 +1,63 @@
 # Wickcast
 
-Finds 11 classic chart patterns on gold and Bitcoin, says which way price may go next, and shows how often that call was right in the past.
+A TradingView indicator that finds 11 classic chart patterns and shows where to enter, take profit and stop.
 
-It runs on your own computer, for one person. It never places orders.
-
-![Wickcast showing a symmetrical triangle on the 1-hour Bitcoin chart](docs/screenshot.png)
+It works on any market and timeframe. It never places orders.
 
 ## What testing says
 
-On 64 markets and about 1.5 million candles (5 minutes to 4 hours), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
+On 64 markets and about 1.5 million candles (5 minutes to 4 hours), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores, and that is before trading costs.
 
-Treat a call as an idea to check, not a signal to follow. This is not financial advice.
+Treat an entry as an idea to check, not a signal to follow. This is not financial advice.
 
-## Start
+The indicator shows its own record on your chart too: how many past entries won, and what they add up to before spread.
 
-Needs [Node](https://nodejs.org) 24 or newer.
+## Add it to a chart
 
-```bash
-npm install
-npm start
-```
+1. Open a chart on [TradingView](https://www.tradingview.com/chart/) and sign in. A free account is enough.
+2. Open **Pine Editor**, remove what is there, and paste all of [wickcast.pine](wickcast.pine).
+3. Press **Save**, then **Add to chart**.
 
-Then open http://localhost:4173.
+## What it shows
 
-## What the page shows
+The text is in Thai. The patterns keep their English names, so they can be looked up.
 
-The page is in Thai. The patterns keep their English names, so they can be looked up.
+- **The panel** in the top right corner says whether an entry is open right now, or what to wait for. It turns green for up or red for down only while an entry is open. Below that are the open patterns, the breakout, target and stop of the strongest one, and the record on this chart. Point at a pattern's name to read what it is.
+- **The strongest pattern** is drawn on the chart in blue, with its breakout, target and stop.
+- **▲ and ▼** mark every entry. The green area behind one is what the target would gain, the red area is what the stop would lose. Both end where the trade ended.
 
-- **Four timeframes**: 5 minutes, 15 minutes, 1 hour and 4 hours, each with its own call.
-- **Auto** compares the 1-hour and 4-hour charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
-- **The answer**: whether a pattern's entry is open right now, or what to wait for until then. It turns green for up or red for down only while it is open. Everything else stays grey.
-- **The open patterns**, and where each one stands: forming, waiting (close to its line), confirming (broke out, two more closes needed) or entry open. A click draws that one on the chart. Once an entry is missed, its pattern disappears.
-- **Levels** of the chosen pattern: the price it needs to close past, the target, the stop, the time until the next candle closes, and how often such a call was right next to what guessing scores.
-- **The trade** of an open entry, drawn on the chart: what the target would gain in green, and what the stop would lose in red, both from the price right now.
-- **A popup** that explains the chosen pattern with a small drawing, and holds its full record and a checklist.
-- **The watchlist**: the price of both markets, today's change and what Auto says about each.
-- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens. An open entry also plays a sound, rising for up and falling for down, and the page moves to its chart. They cover the timeframes that Auto compares, and any other one while its chart is on screen. The page has to stay open, and after a reload the browser needs one click before it lets the page make a sound.
+An entry counts as missed five candles after it opened, or once price is halfway to the target. Its pattern then leaves the panel. Its trade stays on the chart until it ends.
 
-## How a call is made
+## Alerts
+
+1. Press **Alert** on the chart.
+2. As the condition, choose **Wickcast** and then **Any alert() function call**.
+3. Pick a sound under the notification settings.
+
+One alert covers one market on one timeframe. It fires when the candle that confirms an entry closes. TradingView's free plan may not include alerts from indicators, so check your plan.
+
+## How an entry is found
 
 1. Find swing highs and lows, then match them against the 11 patterns.
 2. Wait for a candle to close past the pattern's line.
 3. Wait for two more candles to hold past it.
 4. Set the target from the pattern's height and the stop at the last swing.
 
-Every step uses only candles that had closed at that moment. A test replays random charts and fails if a later candle ever changes an earlier answer.
-
-The live price can only take an entry away: it counts as missed once price is halfway to the target, or has touched the target or the stop.
+Only closed candles can create, confirm or end a pattern, so past entries never move. The candle that is still open can only close an entry early, when price runs off.
 
 The patterns follow [11 chart patterns you should know](https://www.forex.com/en/learn-trading/11-chart-patterns-you-should-know/). The exact thresholds are this project's own.
 
-## Good to know
+## Change it
 
-- Prices come from Yahoo Finance's unofficial chart service. It is meant for personal use and can stop working without notice.
-- Gold is the COMEX future (`GC=F`), because Yahoo has no spot gold price. It can differ from your broker's XAU/USD by some dollars.
-- The 5-minute and 15-minute records cover only about 3 months, because Yahoo keeps no more. Trust them less than the larger timeframes.
+Everything is in `wickcast.pine`. Start reading at the bottom, under "EVERY CANDLE".
 
-## Commands
+The tests run the indicator on this computer with [PineTS](https://github.com/LuxAlgo/PineTS), without TradingView. They need [Node](https://nodejs.org) 24 or newer.
 
 ```bash
-npm test             # everything, offline
-npm run typecheck
-npm run calibrate    # re-measure every pattern, writes data/stats.json
+npm install
+npm test
 ```
 
-Run `npm run calibrate` after changing anything in `src/engine`. The tests fail until the stored records match the rules again.
+## The earlier web app
 
-How the parts fit together is in [docs/architecture.md](docs/architecture.md).
-
-Charts are drawn with [Lightweight Charts™](https://github.com/tradingview/lightweight-charts) by TradingView. The page layout is modelled on TradingView's chart page, but Wickcast is not connected to TradingView.
+Wickcast began as a web app with its own charts. It is gone from this branch, and so are the scripts behind the test results above. Both are still in [the last commit that had them](https://github.com/Pond-Dev/wickcast/tree/3f49fdd9ec78eaa15d610586217e271b1326e92b).

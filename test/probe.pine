@@ -1,0 +1,29 @@
+
+// The tests add this to the end of the indicator, to see what it knows about every pattern.
+numberOrNull(float value) =>
+    na(value) ? "null" : str.tostring(value, "#.########")
+
+report(string event, Pattern pattern) =>
+    Setup setup = pattern.setup
+    alert('{"event": "' + event
+         + '", "index": ' + str.tostring(bar_index)
+         + ', "name": "' + str.tostring(setup.name)
+         + '", "startIndex": ' + str.tostring(setup.startIndex)
+         + ', "readyIndex": ' + str.tostring(setup.readyIndex)
+         + ', "direction": ' + str.tostring(pattern.direction)
+         + ', "breakoutPrice": ' + numberOrNull(pattern.breakoutPrice)
+         + ', "target": ' + numberOrNull(pattern.target)
+         + ', "stop": ' + numberOrNull(pattern.stop)
+         + ', "ending": ' + (na(pattern.ending) ? "null" : '"' + str.tostring(pattern.ending) + '"')
+         + ', "hasExplanation": ' + (na(describePattern(setup.name)) ? "false" : "true") + '}', alert.freq_all)
+
+if barstate.isconfirmed
+    for pattern in patterns
+        if pattern.setup.readyIndex == bar_index
+            report("ready", pattern)
+        if pattern.breakoutIndex == bar_index
+            report("breakout", pattern)
+        if pattern.confirmedIndex == bar_index
+            report("confirmed", pattern)
+        if pattern.endIndex == bar_index
+            report("end", pattern)
