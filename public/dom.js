@@ -13,11 +13,38 @@ export function element(tag, properties = {}, ...children) {
   return node;
 }
 
-/** Replaces what a container holds. New buttons would lose the keyboard focus, so it goes to the one in the same place. */
-export function replaceKeepingFocus(container, children) {
-  const focusedPosition = [...container.children].findIndex((child) => child.contains(document.activeElement));
-  container.replaceChildren(...children);
-  container.children[focusedPosition]?.querySelector('button')?.focus();
+/**
+ * Makes a container look like the given children, and changes only what is different.
+ * Elements stay where they are, so an update cannot flicker, close a tooltip or lose the keyboard focus.
+ */
+export function updateChildren(container, children) {
+  children.forEach((child, position) => {
+    const current = container.childNodes[position];
+    if (!current) container.append(child);
+    else if (current.nodeName === child.nodeName) updateNode(current, child);
+    else current.replaceWith(child);
+  });
+  while (container.childNodes.length > children.length) container.lastChild.remove();
+}
+
+function updateNode(current, wanted) {
+  if (current.nodeType === Node.TEXT_NODE) {
+    if (current.data !== wanted.data) current.data = wanted.data;
+    return;
+  }
+  updateAttributes(current, wanted);
+  // A click handler is not an attribute.
+  current.onclick = wanted.onclick;
+  updateChildren(current, [...wanted.childNodes]);
+}
+
+function updateAttributes(current, wanted) {
+  for (const { name } of [...current.attributes]) {
+    if (!wanted.hasAttribute(name)) current.removeAttribute(name);
+  }
+  for (const { name, value } of wanted.attributes) {
+    if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+  }
 }
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';

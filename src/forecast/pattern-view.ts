@@ -73,7 +73,8 @@ export function describePattern(series: Series, chart: Chart, active: ActivePatt
   const isBelow = breakDownPrice !== null && price < breakDownPrice;
   return {
     ...planTrade(tracked, price, lastIndex + 1),
-    id: `${setup.name}-${setup.startIndex}-${setup.readyIndex}`.replace(/\W+/g, '-'),
+    // Built from times, because every new candle shifts the positions.
+    id: `${setup.name} ${chart.candles[setup.startIndex].time} ${chart.candles[setup.readyIndex].time}`,
     pattern: setup.pattern,
     name: setup.name,
     direction,

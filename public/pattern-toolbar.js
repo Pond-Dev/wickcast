@@ -1,4 +1,4 @@
-import { drawing, element, replaceKeepingFocus } from './dom.js';
+import { drawing, element, updateChildren } from './dom.js';
 import { PATTERN_NAMES, PHASE_WORDS } from './wording.js';
 
 /**
@@ -25,7 +25,7 @@ export function renderPatternToolbar(container, openPatterns, chosen, onChoose) 
     const matches = openPatterns.filter(({ pattern }) => pattern === shape.id);
     return element('li', {}, matches.length > 0 ? renderFoundTool(shape, matches, chosen, onChoose) : renderEmptyTool(shape));
   });
-  replaceKeepingFocus(container, tools);
+  updateChildren(container, tools);
 }
 
 function renderEmptyTool({ name, price, lines }) {

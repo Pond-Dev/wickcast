@@ -1,4 +1,4 @@
-import { element, replaceKeepingFocus } from './dom.js';
+import { element, updateChildren } from './dom.js';
 import { MARKET_NAMES, TIMEFRAME_LABELS, formatPrice } from './format.js';
 import { describeChange, describePick } from './wording.js';
 
@@ -19,7 +19,7 @@ export function renderWatchlist(container, answers, selectedMarket, onChoose) {
     );
     return element('li', {}, button);
   });
-  replaceKeepingFocus(container, rows);
+  updateChildren(container, rows);
 }
 
 function renderNumbers(answer) {

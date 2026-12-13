@@ -12,6 +12,8 @@ const MIN_CANDLE_WIDTH = 4;
 const VOLUME_TOP = 0.82;
 /** Distance of the "อีก 10 แท่ง" label from the top, level with the legend, in pixels. */
 const FUTURE_LABEL_TOP = 20;
+/** How long the newest candle takes to slide to a new price. */
+const SLIDE_MS = 500;
 
 /** Colours live in style.css, so the chart and the page cannot drift apart. */
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
@@ -31,14 +33,21 @@ export function createPriceChart(container, onCandle) {
   let levelLines = [];
   let framedView = null;
   let shownCandles = [];
-  chart.subscribeCrosshairMove(({ logical }) => reportCandle(logical));
+  let cursorIndex = null;
+  chart.subscribeCrosshairMove(({ logical }) => {
+    cursorIndex = logical;
+    reportCandle();
+  });
 
-  function reportCandle(index) {
-    const position = shownCandles[index] ? index : shownCandles.length - 1;
+  function reportCandle() {
+    const position = shownCandles[cursorIndex] ? cursorIndex : shownCandles.length - 1;
     onCandle(shownCandles[position], shownCandles[position - 1]);
   }
 
+  /** `view` names what is on screen. While it stays the same, the user's own zoom is kept. */
   function show(answer, pattern, view) {
+    const isSameView = framedView === view;
+    const previousCandle = shownCandles.at(-1);
     const toChartTime = chartTimeConverter(answer.timeframe, answer.timezone, answer.priceTime);
     chart.timeScale().applyOptions({ timeVisible: INTRADAY_TIMEFRAMES.includes(answer.timeframe) });
     series.setData([
@@ -53,17 +62,40 @@ export function createPriceChart(container, onCandle) {
       })),
     );
     shownCandles = answer.candles;
-    reportCandle(shownCandles.length - 1);
+    reportCandle();
     overlay.show(pattern, { lastIndex: answer.candles.length - 1, horizon: answer.horizon.candles });
 
     levelLines.forEach((line) => series.removePriceLine(line));
     levelLines = (pattern ? levelsOf(pattern) : []).map((level) => series.createPriceLine(level));
 
-    // Keep the user's own zoom while the same thing is on screen.
-    if (framedView !== view) {
+    if (isSameView) {
+      slideNewestCandle(previousCandle, toChartTime);
+    } else {
       frame(answer, pattern);
       framedView = view;
     }
+  }
+
+  /** Moves the newest candle from its previous price to the one just set, instead of jumping there. */
+  function slideNewestCandle(previous, toChartTime) {
+    const candles = shownCandles;
+    const newest = candles.at(-1);
+    const hasMoved = previous.time === newest.time && previous.close !== newest.close;
+    if (!hasMoved || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const startedAt = performance.now();
+    const drawStep = (now) => {
+      const wasReplaced = shownCandles !== candles;
+      if (wasReplaced) return;
+      const progress = Math.min(1, Math.max(0, now - startedAt) / SLIDE_MS);
+      const slowingDown = 1 - (1 - progress) ** 3;
+      const between = (field) => previous[field] + (newest[field] - previous[field]) * slowingDown;
+      const candle = { time: toChartTime(newest.time), open: newest.open, high: between('high'), low: between('low'), close: between('close') };
+      // The empty candles on the right come after this one, so for the library it is an update of the past.
+      series.update(candle, true);
+      if (progress < 1) requestAnimationFrame(drawStep);
+    };
+    drawStep(startedAt);
   }
 
   function frame({ candles, futureTimes }, pattern) {

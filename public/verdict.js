@@ -1,4 +1,4 @@
-import { element } from './dom.js';
+import { element, updateChildren } from './dom.js';
 import { TONES, describeVerdict } from './wording.js';
 
 /** Shows the answer: the direction, the price that decides, and how far the pattern has come. */
@@ -17,7 +17,7 @@ export function renderVerdict(container, answer) {
   contents.push(element('p', { className: 'advice' }, element('strong', { textContent: action }), ` ${reason}`));
 
   container.className = `verdict ${TONES[answer.reading.direction]}`;
-  container.replaceChildren(...contents);
+  updateChildren(container, contents);
 }
 
 function renderStep({ label, isReached, isCurrent }) {

@@ -112,6 +112,18 @@ test('every timeframe has its own state, and Auto only takes the larger ones', a
   assert.ok(AUTO_TIMEFRAMES.includes(answer.timeframe), answer.timeframe);
 });
 
+test('a pattern keeps its id when new candles arrive', async () => {
+  const longHistory = [...randomWalk(1500, 3), ...doubleTop];
+  const idsAfter = async (count: number) => {
+    const answer = await forecast('1d', async (timeframe) => toSeries(timeframe, longHistory.slice(0, count)), NOW);
+    return answer.patterns.filter(({ name }) => name === 'Double top').map(({ id }) => id);
+  };
+  const before = await idsAfter(1500 + breakoutIndex - 1);
+  const oneCandleLater = await idsAfter(1500 + breakoutIndex);
+  assert.equal(before.length, 1);
+  assert.deepEqual(oneCandleLater, before);
+});
+
 test('every call carries its record from the same timeframe', async () => {
   const breakout = doubleTop.slice(0, breakoutIndex + 1);
   for (const timeframe of TIMEFRAMES) {

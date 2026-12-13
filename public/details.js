@@ -1,4 +1,4 @@
-import { drawing, element } from './dom.js';
+import { drawing, element, updateChildren } from './dom.js';
 import { formatPercent } from './format.js';
 import { PATTERN_NAMES, describeChecks, describeEvidence, describeLevels, describePhase } from './wording.js';
 
@@ -12,13 +12,13 @@ const CHECK_MARKS = {
 /** Shows everything about the chosen pattern: its levels, its record and the checklist. */
 export function renderDetails(container, { answer, pattern, marketName, now }) {
   if (!pattern) {
-    container.replaceChildren();
+    updateChildren(container, []);
     return;
   }
   const checks = describeChecks(pattern, answer);
   const sections = [renderLevels(pattern, answer, now), renderEvidence(describeEvidence(pattern, answer, marketName))];
   if (checks.length > 0) sections.push(renderChecks(checks));
-  container.replaceChildren(...sections);
+  updateChildren(container, sections);
 }
 
 function renderLevels(pattern, answer, now) {

@@ -165,7 +165,7 @@ function renderQuote({ price, previousClose, priceTime, market }) {
 
 function renderChart(answer, pattern, marketName) {
   priceChart ??= createPriceChart(page.chart, (candle, previousCandle) => renderCandleValues(page.candleValues, candle, previousCandle));
-  priceChart.show(answer, pattern, [state.market, answer.timeframe, pattern?.id].join(' '));
+  priceChart.show(answer, pattern, [state.market, answer.timeframe, state.chosenPatternId].join(' '));
   const label = TIMEFRAME_LABELS[answer.timeframe];
   page.chartName.textContent = `${marketName} · ${label} · Yahoo`;
   page.patternName.textContent = pattern ? `${PATTERN_NAMES[pattern.name]}: ${PHASE_WORDS[pattern.phase]}` : '';
