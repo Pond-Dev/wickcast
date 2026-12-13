@@ -25,7 +25,7 @@ Then open http://localhost:4173.
 
 ## What the page shows
 
-The page is in Thai. Each pattern also shows its English name, so it can be looked up.
+The page is in Thai. The patterns keep their English names, so they can be looked up.
 
 - **Six timeframes**: 5 and 15 minutes, 1 and 4 hours, 1 day and 1 week, each with its own call.
 - **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
