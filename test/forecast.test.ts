@@ -104,6 +104,14 @@ test('when every timeframe fails, the reason is passed on', async () => {
   await assert.rejects(forecast('auto', loadPrices, NOW), DataError);
 });
 
+test('a fault in the analysis is reported, not hidden as a failed download', async () => {
+  const loadPrices: PriceLoader = async (size) => {
+    const series = toSeries(size, quietCandles);
+    return size === '5m' ? { ...series, candles: null as unknown as Candle[] } : series;
+  };
+  await assert.rejects(forecast('auto', loadPrices, NOW), TypeError);
+});
+
 test('every timeframe has its own state, and Auto only takes the larger ones', async () => {
   const patternOnlyOn5m: PriceLoader = async (timeframe) => toSeries(timeframe, timeframe === '5m' ? doubleTop.slice(0, breakoutIndex + 1) : quietCandles);
   const answer = await forecast('auto', patternOnlyOn5m, NOW);

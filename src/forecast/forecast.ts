@@ -58,10 +58,13 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
 
 /** One timeframe that fails to load does not stop the others. */
 async function analyseAllTimeframes(loadPrices: PriceLoader): Promise<Analysis[]> {
-  const results = await Promise.allSettled(TIMEFRAMES.map(async (timeframe) => analyse(timeframe, await loadPrices(timeframe))));
-  const loaded = results.filter((result) => result.status === 'fulfilled');
-  if (loaded.length === 0) throw (results[0] as PromiseRejectedResult).reason;
-  return loaded.map((result) => result.value);
+  const downloads = await Promise.allSettled(TIMEFRAMES.map(loadPrices));
+  const analyses = TIMEFRAMES.flatMap((timeframe, position) => {
+    const download = downloads[position];
+    return download.status === 'fulfilled' ? [analyse(timeframe, download.value)] : [];
+  });
+  if (analyses.length === 0) throw (downloads[0] as PromiseRejectedResult).reason;
+  return analyses;
 }
 
 function analyse(timeframe: Timeframe, series: Series): Analysis {
