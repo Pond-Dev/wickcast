@@ -23,6 +23,11 @@ const ENTRY_MISSED = 'เลยจุดเข้าแล้ว';
 /** Patterns keep their English names, the ones that articles and videos about them use. */
 export const patternTitle = (name) => `${name} pattern`;
 
+/** The prices of a pattern, called the same on the chart and in the text. The arrow says which side to close on. */
+export const breakoutName = (direction) => `Breakout ${direction > 0 ? '▲' : '▼'}`;
+export const TARGET = 'Target';
+export const STOP_LOSS = 'Stop loss';
+
 const ARROWS = { 1: '▲ ', 0: '', '-1': '▼ ' };
 
 /** The name of a direction's colour in style.css. */
@@ -121,14 +126,14 @@ function describeEntryPrices({ phase, direction, linePrice, target, stop }, pric
   switch (phase) {
     case 'forming':
     case 'waiting':
-      return [{ label: `ต้องปิด${side}`, value: formatPrice(linePrice) }];
+      return [{ label: `${breakoutName(direction)} ต้องปิด${side}`, value: formatPrice(linePrice) }];
     case 'confirming':
-      return [{ label: `ต้องอยู่${side}`, value: formatPrice(linePrice) }];
+      return [{ label: `${breakoutName(direction)} ต้องอยู่${side}`, value: formatPrice(linePrice) }];
     case 'confirmed':
       return [
         { label: 'ราคาตอนนี้', value: formatPrice(price) },
-        { label: 'เป้าหมาย', value: formatPrice(target) },
-        { label: 'ตัดขาดทุน', value: formatPrice(stop) },
+        { label: TARGET, value: formatPrice(target) },
+        { label: STOP_LOSS, value: formatPrice(stop) },
       ];
     default:
       return [];
@@ -159,9 +164,9 @@ export function describePhase(pattern) {
         reason: `ราคาทะลุเส้นของ ${title} และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน${pastResult}`,
       };
     case 'late':
-      return { action: 'ไม่ทันแล้ว รอ pattern ใหม่', reason: `${title} ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชนจุดตัดขาดทุนไปแล้ว` };
+      return { action: 'ไม่ทันแล้ว รอ pattern ใหม่', reason: `${title} ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชน ${STOP_LOSS} ไปแล้ว` };
     case 'trend':
-      return { action: 'บอกแค่แนวโน้ม', reason: `${title} ไม่มีจุดทะลุให้รอ` };
+      return { action: 'บอกแค่แนวโน้ม', reason: `${title} ไม่มี Breakout ให้รอ` };
   }
 }
 
@@ -171,21 +176,21 @@ export function describeLevels(pattern, { price, market }, now) {
   const rows = [];
   const hasBrokenOut = breakoutIndex !== null;
   if (hasBrokenOut) {
-    rows.push(['ทะลุที่', formatPrice(linePrice)]);
+    rows.push([breakoutName(direction), formatPrice(linePrice)]);
   } else if (phase !== 'trend') {
     if (breakUpPrice !== null && direction >= 0) {
-      rows.push(['ขึ้นถ้าปิดเหนือ', withDistance(breakUpPrice, price, price > breakUpPrice)]);
+      rows.push([breakoutName(1), withDistance(breakUpPrice, price, price > breakUpPrice)]);
     }
     if (breakDownPrice !== null && direction <= 0) {
-      rows.push(['ลงถ้าปิดใต้', withDistance(breakDownPrice, price, price < breakDownPrice)]);
+      rows.push([breakoutName(-1), withDistance(breakDownPrice, price, price < breakDownPrice)]);
     }
     rows.push(['หมดอายุในอีก', countOf(candlesLeft, 'แท่ง')]);
   }
   if (market.candleCloses !== null && market.candleCloses > now) {
     rows.push(['แท่งถัดไปปิดในอีก', formatDuration(market.candleCloses - now)]);
   }
-  if (target !== null) rows.push(['เป้าหมาย', formatPrice(target)]);
-  if (stop !== null) rows.push(['จุดตัดขาดทุน', formatPrice(stop)]);
+  if (target !== null) rows.push([TARGET, formatPrice(target)]);
+  if (stop !== null) rows.push([STOP_LOSS, formatPrice(stop)]);
   if (reward !== null) rows.push(['กำไรต่อความเสี่ยง 1 ส่วน', reward.toFixed(1)]);
   return rows;
 }

@@ -81,9 +81,9 @@ test('only an open entry is coloured', () => {
 
 test('the prices are the one to wait for, or all that an open entry needs', () => {
   const pricesOf = (pattern) => describeVerdict(answerWith(pattern)).prices.map(({ label, value }) => `${label} ${value}`);
-  assert.deepEqual(pricesOf(waitingPattern), ['ต้องปิดใต้ 95.00']);
-  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'confirming' }), ['ต้องอยู่ใต้ 95.00']);
-  assert.deepEqual(pricesOf(confirmedPattern), ['ราคาตอนนี้ 100.00', 'เป้าหมาย 85.00', 'ตัดขาดทุน 101.00']);
+  assert.deepEqual(pricesOf(waitingPattern), ['Breakout ▼ ต้องปิดใต้ 95.00']);
+  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'confirming' }), ['Breakout ▼ ต้องอยู่ใต้ 95.00']);
+  assert.deepEqual(pricesOf(confirmedPattern), ['ราคาตอนนี้ 100.00', 'Target 85.00', 'Stop loss 101.00']);
   assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'late' }), []);
   assert.deepEqual(pricesOf({ ...waitingPattern, direction: 0 }), []);
 });
@@ -136,11 +136,11 @@ test('a breakout counts down the closes that are left', () => {
 
 test('levels show the line to wait for, and whether price is already past it', () => {
   const levelsAt = (price) => Object.fromEntries(describeLevels(waitingPattern, { ...answerWith(waitingPattern), price }, NOW));
-  assert.equal(levelsAt(100)['ลงถ้าปิดใต้'], '95.00 (อีก 5.0%)');
-  assert.equal(levelsAt(94)['ลงถ้าปิดใต้'], '95.00 (เลยมา 1.1%)');
+  assert.equal(levelsAt(100)['Breakout ▼'], '95.00 (อีก 5.0%)');
+  assert.equal(levelsAt(94)['Breakout ▼'], '95.00 (เลยมา 1.1%)');
   assert.equal(levelsAt(100)['หมดอายุในอีก'], '1 แท่ง');
   assert.equal(levelsAt(100)['แท่งถัดไปปิดในอีก'], '25 นาที');
-  assert.equal(levelsAt(100)['ขึ้นถ้าปิดเหนือ'], undefined);
+  assert.equal(levelsAt(100)['Breakout ▲'], undefined);
 });
 
 test('evidence always compares with guessing', () => {

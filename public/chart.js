@@ -1,5 +1,6 @@
 import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createChart } from '/vendor/lightweight-charts.js';
 import { DATE_LOCALE, formatPrice } from './format.js';
+import { STOP_LOSS, TARGET, breakoutName } from './wording.js';
 
 const HOUR = 3600;
 const INTRADAY_TIMEFRAMES = ['5m', '15m', '1h', '4h'];
@@ -116,13 +117,13 @@ function levelsOf({ direction, breakoutIndex, linePrice, breakUpPrice, breakDown
   const dashed = { ...solid, lineStyle: LineStyle.Dashed };
   const levels = [];
   if (breakoutIndex !== null) {
-    levels.push({ ...solid, price: linePrice, color: cssColor('pattern'), title: 'จุดทะลุ' });
+    levels.push({ ...solid, price: linePrice, color: cssColor('pattern'), title: breakoutName(direction) });
   } else {
-    if (breakUpPrice !== null && direction >= 0) levels.push({ ...solid, price: breakUpPrice, color: cssColor('pattern'), title: 'ขึ้นถ้าเหนือ' });
-    if (breakDownPrice !== null && direction <= 0) levels.push({ ...solid, price: breakDownPrice, color: cssColor('pattern'), title: 'ลงถ้าใต้' });
+    if (breakUpPrice !== null && direction >= 0) levels.push({ ...solid, price: breakUpPrice, color: cssColor('pattern'), title: breakoutName(1) });
+    if (breakDownPrice !== null && direction <= 0) levels.push({ ...solid, price: breakDownPrice, color: cssColor('pattern'), title: breakoutName(-1) });
   }
-  if (target !== null) levels.push({ ...dashed, price: target, color: directionColor(direction), title: 'เป้าหมาย' });
-  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('ink'), title: 'ตัดขาดทุน' });
+  if (target !== null) levels.push({ ...dashed, price: target, color: directionColor(direction), title: TARGET });
+  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('ink'), title: STOP_LOSS });
   return levels;
 }
 
