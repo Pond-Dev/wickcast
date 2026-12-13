@@ -1,3 +1,7 @@
+/* Thai letters of the same size look smaller than Latin ones, so they are drawn a little larger. */
+@font-face { font-family: 'Thai'; src: local('Tahoma'); unicode-range: U+0E00-0E7F; size-adjust: 112%; }
+@font-face { font-family: 'Thai'; font-weight: 700; src: local('Tahoma Bold'); unicode-range: U+0E00-0E7F; size-adjust: 112%; }
+
 :root {
   --paper: #ffffff;
   --ink: #0f0f0f;
@@ -30,13 +34,13 @@
 /* White areas on a grey ground. The gaps between them are the dividing lines. */
 body {
   display: grid;
-  grid-template: 40px minmax(0, 1fr) / 56px minmax(0, 1fr) clamp(350px, 19vw, 380px);
+  grid-template: 40px minmax(0, 1fr) / 56px minmax(0, 1fr) clamp(360px, 19vw, 380px);
   grid-template-areas: 'header header header' 'toolbar chart panel';
   gap: 4px;
   height: 100dvh;
   background: var(--line);
   color: var(--ink);
-  font: 400 14px/1.4 -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+  font: 400 14px/1.45 'Thai', -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 header, .toolbar, main, aside { background: var(--paper); }
@@ -134,13 +138,13 @@ aside .watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px
 .verdict.unclear { background: var(--unclear-tint); }
 .verdict > * { color: var(--ink); }
 .verdict .period, .verdict .steps, .verdict .advice { grid-column: 1 / -1; }
-.verdict-word { color: inherit; font-size: 38px; line-height: 1.1; }
+.verdict-word { color: inherit; font-size: 38px; line-height: 1.6; }
 .verdict.unclear .verdict-word { color: var(--ink); }
 .key-price { font-size: 13px; text-align: right; }
 .key-price strong { display: block; font-size: 20px; line-height: 1.2; }
 .advice { margin-top: 8px; }
 
-.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; font-size: 12px; line-height: 1.2; text-wrap: balance; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; font-size: 12px; line-height: 18px; text-wrap: balance; }
 .steps li { padding-top: 5px; border-top: 5px solid var(--step-ahead); }
 .verdict.up .reached { border-color: var(--up); }
 .verdict.down .reached { border-color: var(--down); }
@@ -176,6 +180,7 @@ dd { margin: 0; text-align: right; white-space: nowrap; }
   h1 { border: 0; }
   .timeframes { display: grid; flex: 1 0 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); order: 1; }
   .timeframes button, #alerts { height: 44px; }
+  .timeframes button { padding: 0; }
   #alerts { border-radius: 22px; }
   .toolbar { padding: 4px; overflow-x: auto; }
   #pattern-toolbar { flex-direction: row; }

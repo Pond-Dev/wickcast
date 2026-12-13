@@ -1,5 +1,5 @@
 import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createChart } from '/vendor/lightweight-charts.js';
-import { formatPrice } from './format.js';
+import { DATE_LOCALE, formatPrice } from './format.js';
 
 const HOUR = 3600;
 const INTRADAY_TIMEFRAMES = ['15m', '1h', '4h'];
@@ -10,7 +10,7 @@ const MIN_CANDLES_IN_VIEW = 80;
 const MIN_CANDLE_WIDTH = 4;
 /** The volume bars keep to the bottom of the chart, under the candles. */
 const VOLUME_TOP = 0.82;
-/** Distance of the "Next 10" label from the top, level with the legend, in pixels. */
+/** Distance of the "อีก 10 แท่ง" label from the top, level with the legend, in pixels. */
 const FUTURE_LABEL_TOP = 20;
 
 /** Colours live in style.css, so the chart and the page cannot drift apart. */
@@ -84,13 +84,13 @@ function levelsOf({ direction, breakoutIndex, linePrice, breakUpPrice, breakDown
   const dashed = { ...solid, lineStyle: LineStyle.Dashed };
   const levels = [];
   if (breakoutIndex !== null) {
-    levels.push({ ...solid, price: linePrice, color: cssColor('pattern'), title: 'Broke out' });
+    levels.push({ ...solid, price: linePrice, color: cssColor('pattern'), title: 'จุดทะลุ' });
   } else {
-    if (breakUpPrice !== null && direction >= 0) levels.push({ ...solid, price: breakUpPrice, color: cssColor('pattern'), title: 'Up above' });
-    if (breakDownPrice !== null && direction <= 0) levels.push({ ...solid, price: breakDownPrice, color: cssColor('pattern'), title: 'Down below' });
+    if (breakUpPrice !== null && direction >= 0) levels.push({ ...solid, price: breakUpPrice, color: cssColor('pattern'), title: 'ขึ้นถ้าเหนือ' });
+    if (breakDownPrice !== null && direction <= 0) levels.push({ ...solid, price: breakDownPrice, color: cssColor('pattern'), title: 'ลงถ้าใต้' });
   }
-  if (target !== null) levels.push({ ...dashed, price: target, color: directionColor(direction), title: 'Target' });
-  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('ink'), title: 'Stop' });
+  if (target !== null) levels.push({ ...dashed, price: target, color: directionColor(direction), title: 'เป้าหมาย' });
+  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('ink'), title: 'ตัดขาดทุน' });
   return levels;
 }
 
@@ -172,7 +172,7 @@ class PatternOverlay {
     context.fillStyle = cssColor('soft');
     context.font = `12px ${getComputedStyle(document.body).fontFamily}`;
     context.textAlign = 'center';
-    context.fillText(`Next ${this.#future.horizon}`, (left + right) / 2, FUTURE_LABEL_TOP);
+    context.fillText(`อีก ${this.#future.horizon} แท่ง`, (left + right) / 2, FUTURE_LABEL_TOP);
   }
 
   #futureEdges() {
@@ -260,7 +260,7 @@ function chartOptions() {
     rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.16 } },
     timeScale: { borderVisible: false, secondsVisible: false },
     crosshair: { mode: CrosshairMode.Normal, vertLine: cursorLine, horzLine: cursorLine },
-    localization: { locale: 'en-GB', dateFormat: 'dd MMM yyyy', priceFormatter: formatPrice },
+    localization: { locale: DATE_LOCALE, dateFormat: 'dd MMM yyyy', priceFormatter: formatPrice },
     // The page itself must keep scrolling on a phone.
     handleScroll: { vertTouchDrag: false },
   };

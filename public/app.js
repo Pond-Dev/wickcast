@@ -6,7 +6,7 @@ import { renderCandleValues } from './legend.js';
 import { renderPatternToolbar } from './pattern-toolbar.js';
 import { renderVerdict } from './verdict.js';
 import { renderWatchlist } from './watchlist.js';
-import { PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict } from './wording.js';
+import { PATTERN_NAMES, PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict } from './wording.js';
 
 const REFRESH_MS = 60_000;
 
@@ -49,7 +49,7 @@ window.addEventListener('hashchange', () => switchTo(readAddress()));
 renderAlertButton();
 renderTimeframes();
 showMarkets();
-showMessage('Loading prices…');
+showMessage('กำลังโหลดราคา…');
 refresh();
 setInterval(refresh, REFRESH_MS);
 
@@ -96,7 +96,7 @@ async function loadAnswer() {
     showMessage(null);
     render();
   } else if (state.answer) {
-    showMessage(`${problem} Still showing the last answer.`);
+    showMessage(`${problem} ที่เห็นอยู่คือคำตอบล่าสุดที่โหลดได้`);
   } else {
     // What is on screen belongs to the previous market or timeframe.
     document.body.dataset.answer = 'missing';
@@ -109,7 +109,7 @@ async function fetchForecast(market, timeframe) {
   try {
     response = await fetch(`/api/forecast?market=${market}&timeframe=${timeframe}`);
   } catch {
-    throw new Error('Could not reach the Wickcast server. Is it still running?');
+    throw new Error('ติดต่อเซิร์ฟเวอร์ Wickcast ไม่ได้ ลองดูว่ายังเปิดอยู่ไหม');
   }
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
@@ -155,12 +155,12 @@ function renderQuote({ price, previousClose, priceTime, market }) {
     page.change.textContent = '';
   } else {
     const { amount, percent, tone } = describeChange(price, previousClose);
-    page.change.textContent = `${amount} ${percent} today`;
+    page.change.textContent = `${amount} (${percent}) วันนี้`;
     page.change.className = tone;
   }
-  const status = market.isOpen ? 'Market open' : 'Market closed';
-  const opening = market.opensAt === null ? '' : `, opens ${formatMoment(market.opensAt)}`;
-  page.marketStatus.textContent = `${status}${opening}. Price from ${formatMoment(priceTime)}.`;
+  const status = market.isOpen ? 'ตลาดเปิดอยู่' : 'ตลาดปิด';
+  const opening = market.opensAt === null ? '' : ` เปิดอีกที ${formatMoment(market.opensAt)}`;
+  page.marketStatus.textContent = `${status}${opening} (ราคาเมื่อ ${formatMoment(priceTime)})`;
 }
 
 function renderChart(answer, pattern, marketName) {
@@ -168,8 +168,8 @@ function renderChart(answer, pattern, marketName) {
   priceChart.show(answer, pattern, [state.market, answer.timeframe, pattern?.id].join(' '));
   const label = TIMEFRAME_LABELS[answer.timeframe];
   page.chartName.textContent = `${marketName} · ${label} · Yahoo`;
-  page.patternName.textContent = pattern ? `${pattern.name}, ${PHASE_WORDS[pattern.phase].toLowerCase()}` : '';
-  page.chart.setAttribute('aria-label', `${marketName} ${label} candles${pattern ? ` with ${pattern.name}` : ''}`);
+  page.patternName.textContent = pattern ? `${PATTERN_NAMES[pattern.name]}: ${PHASE_WORDS[pattern.phase]}` : '';
+  page.chart.setAttribute('aria-label', `กราฟแท่งเทียน${marketName} ${label}${pattern ? ` พบ${PATTERN_NAMES[pattern.name]}` : ''}`);
 }
 
 function showMarkets() {
@@ -190,18 +190,18 @@ function renderTimeframes() {
 /** The short state next to a timeframe, coloured when it has a direction. */
 function describeTimeframe(timeframe) {
   const { answer } = state;
-  if (timeframe === '15m') return { text: 'Not tested', tone: '' };
+  if (timeframe === '15m') return { text: 'ไม่ได้ทดสอบ', tone: '' };
   if (!answer) return { text: '…', tone: '' };
-  if (timeframe === 'auto') return { text: `Picks ${TIMEFRAME_LABELS[answer.picks[0].timeframe]}`, tone: '' };
+  if (timeframe === 'auto') return { text: `เลือก ${TIMEFRAME_LABELS[answer.picks[0].timeframe]}`, tone: '' };
 
   const pick = answer.picks.find((candidate) => candidate.timeframe === timeframe);
-  return pick ? describePick(pick) : { text: 'No prices', tone: '' };
+  return pick ? describePick(pick) : { text: 'ไม่มีราคา', tone: '' };
 }
 
 function renderAlertButton() {
   const isOn = areAlertsOn();
   page.alerts.setAttribute('aria-pressed', isOn);
-  page.alerts.textContent = isOn ? 'Alerts on' : 'Alerts off';
+  page.alerts.textContent = isOn ? 'แจ้งเตือน: เปิด' : 'แจ้งเตือน: ปิด';
 }
 
 function showMessage(text) {

@@ -31,7 +31,7 @@ export interface Series {
   session: Session;
 }
 
-/** A price problem the user can understand. The message is shown on the page. */
+/** A price problem the user can understand. The message is shown on the page, so it is in Thai. */
 export class DataError extends Error {}
 
 interface YahooChart {
@@ -67,7 +67,7 @@ export async function fetchSeries(symbol: string, timeframe: Timeframe, range: s
   const url = `${CHART_URL}${encodeURIComponent(symbol)}?interval=${timeframe}&range=${range}`;
   const body = await fetchJson(url);
   const chart: YahooChart | undefined = body?.chart?.result?.[0];
-  if (!chart) throw new DataError('Yahoo Finance has no data for this symbol.');
+  if (!chart) throw new DataError('Yahoo Finance ไม่มีข้อมูลของตลาดนี้');
   return parseChart(chart, symbol, timeframe, Date.now() / 1000);
 }
 
@@ -78,15 +78,15 @@ async function fetchJson(url: string): Promise<any> {
     try {
       response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     } catch {
-      if (isLastAttempt) throw new DataError('Could not reach Yahoo Finance. Check the internet connection.');
+      if (isLastAttempt) throw new DataError('ติดต่อ Yahoo Finance ไม่ได้ ลองเช็กอินเทอร์เน็ต');
       continue;
     }
     if (response.ok) return response.json();
-    if (response.status === 404) throw new DataError('Yahoo Finance has no data for this symbol.');
+    if (response.status === 404) throw new DataError('Yahoo Finance ไม่มีข้อมูลของตลาดนี้');
 
     const isTemporary = response.status === 429 || response.status >= 500;
     if (!isTemporary || isLastAttempt) {
-      throw new DataError(`Yahoo Finance answered with status ${response.status}. Try again in a minute.`);
+      throw new DataError(`Yahoo Finance ตอบกลับด้วยรหัส ${response.status} ลองใหม่ในอีก 1 นาที`);
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
   }
@@ -94,7 +94,7 @@ async function fetchJson(url: string): Promise<any> {
 
 export function parseChart(chart: YahooChart, symbol: string, timeframe: Timeframe, now: number): Series {
   const candles = mergeLatestQuote(readCandles(chart), timeframe);
-  if (candles.length < MIN_CANDLES) throw new DataError(`Not enough price history for ${symbol} on ${timeframe}.`);
+  if (candles.length < MIN_CANDLES) throw new DataError(`ราคาย้อนหลังของ ${symbol} (${timeframe}) มีไม่พอ`);
 
   const session = readSession(chart, now);
   const last = candles[candles.length - 1];

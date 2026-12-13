@@ -106,7 +106,7 @@ const server = createServer(async (request, response) => {
   } catch (error) {
     console.error(error);
     if (!response.headersSent) response.writeHead(500);
-    response.end('{"error":"Something broke on the server. See the terminal for details."}');
+    response.end('{"error":"เซิร์ฟเวอร์มีปัญหา ดูรายละเอียดได้ในหน้าต่างที่เปิดโปรแกรมไว้"}');
   }
 });
 server.listen(PORT, '127.0.0.1', () => console.log(`Wickcast is running at ${ORIGIN}`));

@@ -1,7 +1,7 @@
 import { MARKET_NAMES, TIMEFRAME_LABELS } from './format.js';
-import { DIRECTION_WORDS } from './wording.js';
+import { DIRECTION_WORDS, PATTERN_NAMES } from './wording.js';
 
-const ALERT_PHASES = { waiting: 'is close to its line', confirmed: 'is confirmed' };
+const ALERT_PHASES = { waiting: 'ใกล้ทะลุแล้ว', confirmed: 'ยืนยันแล้ว' };
 const SETTING = 'wickcast-alerts';
 
 /** Last known state of every market and timeframe. Empty until the first look, which never alerts. */
@@ -17,7 +17,7 @@ export async function toggleAlerts() {
     return null;
   }
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') return 'Alerts are blocked. Allow notifications for this page in the browser, then try again.';
+  if (permission !== 'granted') return 'เบราว์เซอร์บล็อกการแจ้งเตือนอยู่ อนุญาตให้หน้านี้แจ้งเตือนก่อน แล้วกดใหม่อีกครั้ง';
   localStorage.setItem(SETTING, 'on');
   return null;
 }
@@ -41,7 +41,7 @@ export function findChanges(states, market, picks) {
     if (!isNews || hasConflict || !(phase in ALERT_PHASES)) continue;
     changes.push({
       title: `${MARKET_NAMES[market]} ${TIMEFRAME_LABELS[timeframe]}: ${DIRECTION_WORDS[direction]}`,
-      body: `${patternName} ${ALERT_PHASES[phase]}.`,
+      body: `${PATTERN_NAMES[patternName]}${ALERT_PHASES[phase]}`,
     });
   }
   return changes;

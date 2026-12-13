@@ -1,12 +1,12 @@
 import { drawing, element } from './dom.js';
 import { formatPercent } from './format.js';
-import { describeChecks, describeEvidence, describeLevels, describePhase } from './wording.js';
+import { PATTERN_NAMES, describeChecks, describeEvidence, describeLevels, describePhase } from './wording.js';
 
 const CHECK_MARKS = {
-  done: { path: 'M3 9.5 7.5 14 15 4.5', label: 'Yes' },
-  open: { path: 'M9 2a7 7 0 1 1-.1 0M9 5.5v4l3 1.5', label: 'Not yet' },
-  failed: { path: 'M4 4l10 10M14 4 4 14', label: 'No' },
-  unknown: { path: 'M4 9h10', label: 'Unknown' },
+  done: { path: 'M3 9.5 7.5 14 15 4.5', label: 'ใช่' },
+  open: { path: 'M9 2a7 7 0 1 1-.1 0M9 5.5v4l3 1.5', label: 'ยัง' },
+  failed: { path: 'M4 4l10 10M14 4 4 14', label: 'ไม่' },
+  unknown: { path: 'M4 9h10', label: 'ไม่รู้' },
 };
 
 /** Shows everything about the chosen pattern: its levels, its record and the checklist. */
@@ -30,10 +30,12 @@ function renderLevels(pattern, answer, now) {
   return element(
     'section',
     {},
-    element('h2', { textContent: pattern.name }),
+    element('h2', { textContent: PATTERN_NAMES[pattern.name] }),
+    // Articles about patterns, the source of these included, use the English name.
+    element('p', { className: 'note', textContent: pattern.name }),
     // The answer above already says this about the leading pattern.
     isLead ? null : element('p', { textContent: `${action} ${reason}` }),
-    pattern.isCrossing ? element('p', { className: 'crossing', textContent: 'Price is past the line right now, but the candle has not closed.' }) : null,
+    pattern.isCrossing ? element('p', { className: 'crossing', textContent: 'ตอนนี้ราคาเลยเส้นแล้ว แต่แท่งเทียนยังไม่ปิด' }) : null,
     element('dl', {}, ...rows),
   );
 }
@@ -60,5 +62,5 @@ function renderChecks(checks) {
     const spokenMark = element('span', { className: 'hidden', textContent: `${label}: ` });
     return element('li', {}, mark, spokenMark, text);
   });
-  return element('section', {}, element('h2', { textContent: 'Checklist' }), element('ul', { className: 'checks' }, ...items));
+  return element('section', {}, element('h2', { textContent: 'รายการตรวจ' }), element('ul', { className: 'checks' }, ...items));
 }

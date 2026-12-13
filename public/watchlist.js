@@ -23,8 +23,8 @@ export function renderWatchlist(container, answers, selectedMarket, onChoose) {
 }
 
 function renderNumbers(answer) {
-  if (answer === undefined) return [element('span', { className: 'no-numbers', textContent: 'Loading…' })];
-  if (answer === null) return [element('span', { className: 'no-numbers', textContent: 'No prices' })];
+  if (answer === undefined) return [element('span', { className: 'no-numbers', textContent: 'กำลังโหลด…' })];
+  if (answer === null) return [element('span', { className: 'no-numbers', textContent: 'ไม่มีราคา' })];
 
   const { price, previousClose, picks } = answer;
   const change = previousClose === null ? { percent: '–', tone: 'unclear' } : describeChange(price, previousClose);

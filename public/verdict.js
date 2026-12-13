@@ -12,7 +12,7 @@ export function renderVerdict(container, answer) {
     contents.push(element('p', { className: 'key-price' }, keyPrice.label, element('strong', { textContent: keyPrice.value })));
   }
   if (steps.length > 0) {
-    contents.push(element('ol', { className: 'steps', 'aria-label': 'How far the pattern has come' }, ...steps.map(renderStep)));
+    contents.push(element('ol', { className: 'steps', 'aria-label': 'รูปแบบไปถึงขั้นไหนแล้ว' }, ...steps.map(renderStep)));
   }
   contents.push(element('p', { className: 'advice' }, element('strong', { textContent: action }), ` ${reason}`));
 
