@@ -37,6 +37,8 @@ npm run calibrate    # re-measure every pattern, writes data/stats.json
 
 ## Layout
 
+How the parts fit together is in [docs/architecture.md](docs/architecture.md).
+
 | Path | What it holds |
 |---|---|
 | `src/engine/detect.ts` | The rules for each pattern |
