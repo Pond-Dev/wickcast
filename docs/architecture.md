@@ -136,5 +136,6 @@ The page asks again every minute. Alerts compare each look with the one before.
 | Plain page code | React | One screen and little state |
 | The page asks every minute | A push connection | One user, and patterns only change when a candle closes |
 | Alerts from the open page | A background service | Nothing to install. The cost: no alerts while the page is closed |
-| Auto and alerts from 1 hour up | All four timeframes | Replayed over one week of gold, 5m and 15m made Auto change its pick 101 times instead of 8 |
+| Auto from 1 hour up | All four timeframes | Replayed over one week of gold, 5m and 15m made Auto change its pick 101 times instead of 8 |
+| Alerts from 1 hour up, and for the chart on screen | All four timeframes | 5m alone would send about 60 to 100 alerts a week per market, which only helps someone who is watching it |
 | Daily prices without a chart | No daily prices | Today's change is measured from yesterday's close |

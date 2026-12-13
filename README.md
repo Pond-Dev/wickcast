@@ -32,9 +32,10 @@ The page is in Thai. The patterns keep their English names, so they can be looke
 - **The answer**: whether a pattern's entry is open right now, or what to wait for until then. It turns green for up or red for down only while it is open. Everything else stays grey.
 - **The open patterns**, and where each one stands: forming, waiting (close to its line), confirming (broke out, two more closes needed) or entry open. A click draws that one on the chart. Once an entry is missed, its pattern disappears.
 - **Levels** of the chosen pattern: the price it needs to close past, the target, the stop, the time until the next candle closes, and how often such a call was right next to what guessing scores.
+- **The trade** of an open entry, drawn on the chart: what the target would gain in green, and what the stop would lose in red, both from the price right now.
 - **A popup** that explains the chosen pattern with a small drawing, and holds its full record and a checklist.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
-- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens, on the timeframes that Auto compares. The page has to stay open.
+- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens. An open entry also plays a sound, rising for up and falling for down. They cover the timeframes that Auto compares, and any other one while its chart is on screen. The page has to stay open, and after a reload the browser needs one click before it lets the page make a sound.
 
 ## How a call is made
 
