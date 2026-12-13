@@ -1,5 +1,5 @@
 import { MARKET_NAMES, TIMEFRAME_LABELS } from './format.js';
-import { DIRECTION_WORDS, ENTRY_OPEN, PATTERN_NAMES } from './wording.js';
+import { DIRECTION_WORDS, ENTRY_OPEN, patternTitle } from './wording.js';
 
 const ALERT_PHASES = { waiting: 'ใกล้ทะลุ', confirmed: ENTRY_OPEN };
 const SETTING = 'wickcast-alerts';
@@ -42,7 +42,7 @@ export function findChanges(states, market, picks) {
     if (!isNews || hasConflict || !(phase in ALERT_PHASES)) continue;
     changes.push({
       title: `${MARKET_NAMES[market]} ${TIMEFRAME_LABELS[timeframe]}: ${ALERT_PHASES[phase]}`,
-      body: `${PATTERN_NAMES[patternName]}: ${DIRECTION_WORDS[direction]}`,
+      body: `${patternTitle(patternName)}: ${DIRECTION_WORDS[direction]}`,
     });
   }
   return changes;

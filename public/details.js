@@ -1,6 +1,6 @@
 import { drawing, element, updateChildren } from './dom.js';
 import { formatPercent } from './format.js';
-import { PATTERN_NAMES, describeChecks, describeEvidence, describeLevels, describePhase } from './wording.js';
+import { describeChecks, describeEvidence, describeLevels, describePhase, patternTitle } from './wording.js';
 
 const CHECK_MARKS = {
   done: { path: 'M3 9.5 7.5 14 15 4.5', label: 'ใช่' },
@@ -30,9 +30,7 @@ function renderLevels(pattern, answer, now) {
   return element(
     'section',
     {},
-    element('h2', { textContent: PATTERN_NAMES[pattern.name] }),
-    // Articles about patterns, the source of these included, use the English name.
-    element('p', { className: 'note', textContent: pattern.name }),
+    element('h2', { textContent: patternTitle(pattern.name) }),
     // The answer above already says this about the leading pattern.
     isLead ? null : element('p', { textContent: `${action} ${reason}` }),
     pattern.isCrossing ? element('p', { className: 'crossing', textContent: 'ตอนนี้ราคาเลยเส้นแล้ว แต่แท่งเทียนยังไม่ปิด' }) : null,

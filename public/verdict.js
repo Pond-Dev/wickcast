@@ -8,7 +8,7 @@ export function renderVerdict(container, answer) {
   if (outlook) contents.push(element('p', { textContent: outlook }));
   if (prices.length > 0) contents.push(element('dl', { className: 'entry-prices' }, ...prices.map(renderPrice)));
   if (steps.length > 0) {
-    contents.push(element('ol', { className: 'steps', 'aria-label': 'รูปแบบไปถึงขั้นไหนแล้ว' }, ...steps.map(renderStep)));
+    contents.push(element('ol', { className: 'steps', 'aria-label': 'Pattern ไปถึงขั้นไหนแล้ว' }, ...steps.map(renderStep)));
   }
   contents.push(element('p', { className: 'advice' }, element('strong', { textContent: action }), ` ${reason}`));
 

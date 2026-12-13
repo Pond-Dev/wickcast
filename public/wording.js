@@ -12,7 +12,7 @@ export const PHASE_WORDS = {
   confirmed: 'ถึงจุดเข้า',
   late: 'เลยจุดเข้า',
   trend: 'แนวโน้ม',
-  none: 'ไม่พบรูปแบบ',
+  none: 'ไม่พบ pattern',
 };
 
 const NO_ENTRY = 'ไม่มีจุดเข้า';
@@ -20,24 +20,8 @@ const ENTRY_AHEAD = 'ยังไม่ถึงจุดเข้า';
 export const ENTRY_OPEN = 'ถึงจุดเข้าแล้ว';
 const ENTRY_MISSED = 'เลยจุดเข้าแล้ว';
 
-/** The engine knows patterns by their English names, and so do the stored records. Only the page translates them. */
-export const PATTERN_NAMES = {
-  'Ascending staircase': 'ขั้นบันไดขาขึ้น',
-  'Descending staircase': 'ขั้นบันไดขาลง',
-  'Ascending triangle': 'สามเหลี่ยมขาขึ้น',
-  'Descending triangle': 'สามเหลี่ยมขาลง',
-  'Symmetrical triangle': 'สามเหลี่ยมสมมาตร',
-  'Bull flag': 'ธงขาขึ้น',
-  'Bear flag': 'ธงขาลง',
-  'Rising wedge': 'ลิ่มชี้ขึ้น',
-  'Falling wedge': 'ลิ่มชี้ลง',
-  'Double top': 'ยอดคู่',
-  'Double bottom': 'ฐานคู่',
-  'Head and shoulders': 'หัวและไหล่',
-  'Rounded top': 'ยอดโค้ง',
-  'Rounded bottom': 'ฐานโค้ง',
-  'Cup and handle': 'ถ้วยและหูจับ',
-};
+/** Patterns keep their English names, the ones that articles and videos about them use. */
+export const patternTitle = (name) => `${name} pattern`;
 
 const ARROWS = { 1: '▲ ', 0: '', '-1': '▼ ' };
 
@@ -88,10 +72,10 @@ export function describeVerdict({ reading, horizon, price, patterns, leadIndex }
   const tone = entryTone(reading);
   const withoutLead = { tone, outlook: null, prices: [], steps: [] };
   if (reading.phase === 'none') {
-    return { ...withoutLead, word: NO_ENTRY, action: 'ยังไม่มีอะไรให้รอ', reason: 'ตอนนี้กราฟนี้ไม่มีรูปแบบไหนเลยใน 11 แบบ' };
+    return { ...withoutLead, word: NO_ENTRY, action: 'ยังไม่มีอะไรให้รอ', reason: 'ตอนนี้กราฟนี้ไม่มี pattern ไหนเลยใน 11 แบบ' };
   }
   if (reading.hasConflict) {
-    return { ...withoutLead, word: ENTRY_AHEAD, action: 'รอก่อน', reason: 'รูปแบบที่เจอชี้ไปคนละทาง' };
+    return { ...withoutLead, word: ENTRY_AHEAD, action: 'รอก่อน', reason: 'pattern ที่เจอชี้ไปคนละทาง' };
   }
   const lead = patterns[leadIndex];
   return {
@@ -114,7 +98,7 @@ function describeEntry({ phase, direction }) {
 
 function describeOutlook(direction, { candles, seconds }) {
   if (direction === 0) return null;
-  return `รูปแบบชี้${DIRECTION_WORDS[direction]}ใน ${candles} แท่งถัดไป (ประมาณ ${formatDuration(seconds)})`;
+  return `Pattern ชี้${DIRECTION_WORDS[direction]}ใน ${candles} แท่งถัดไป (ประมาณ ${formatDuration(seconds)})`;
 }
 
 /** How far a pattern has come on its way from forming to confirmed. */
@@ -154,30 +138,30 @@ function describeEntryPrices({ phase, direction, linePrice, target, stop }, pric
 /** What a pattern's phase means for someone watching it. */
 export function describePhase(pattern) {
   const { phase, direction, candlesHeld, record } = pattern;
-  const name = PATTERN_NAMES[pattern.name];
+  const title = patternTitle(pattern.name);
   const closesLeft = CONFIRM_CANDLES - candlesHeld;
   const pastResult = record ? ` สัญญาณแบบนี้${GRADE_SENTENCES[record.grade]}` : '';
   const eitherWay = direction === 0 ? ' อาจทะลุขึ้นหรือลงก็ได้' : '';
   switch (phase) {
     case 'forming':
-      return { action: 'รอก่อน ยังไม่ทะลุ', reason: `${name}กำลังก่อตัว${eitherWay}` };
+      return { action: 'รอก่อน ยังไม่ทะลุ', reason: `${title} กำลังก่อตัว${eitherWay}` };
     case 'waiting':
-      return { action: 'ใกล้แล้ว แต่ยังต้องรอ', reason: `ราคาใกล้ถึงเส้นของ${name}แล้ว${eitherWay}` };
+      return { action: 'ใกล้แล้ว แต่ยังต้องรอ', reason: `ราคาใกล้ถึงเส้นของ ${title} แล้ว${eitherWay}` };
     case 'confirming':
       return {
         action: `ทะลุแล้ว รออีก ${countOf(closesLeft, 'แท่ง')}`,
-        reason: `ราคาต้องปิดเลยเส้นของ${name}ให้ครบก่อน`,
+        reason: `ราคาต้องปิดเลยเส้นของ ${title} ให้ครบก่อน`,
       };
     case 'confirmed':
       return {
         action: 'ยืนยันแล้ว',
         // "Enter now" must not hide how little such a call was worth in the past.
-        reason: `ราคาทะลุเส้นของ${name}และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน${pastResult}`,
+        reason: `ราคาทะลุเส้นของ ${title} และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน${pastResult}`,
       };
     case 'late':
-      return { action: 'ไม่ทันแล้ว รอรูปแบบใหม่', reason: `${name}ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชนจุดตัดขาดทุนไปแล้ว` };
+      return { action: 'ไม่ทันแล้ว รอ pattern ใหม่', reason: `${title} ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชนจุดตัดขาดทุนไปแล้ว` };
     case 'trend':
-      return { action: 'บอกแค่แนวโน้ม', reason: `${name}ไม่มีจุดทะลุให้รอ` };
+      return { action: 'บอกแค่แนวโน้ม', reason: `${title} ไม่มีจุดทะลุให้รอ` };
   }
 }
 
@@ -249,7 +233,7 @@ export function describeEvidence(pattern, { tested }, marketName) {
 
 function describeOwnRecord({ hitRate, guessRate, cases }, marketName) {
   const rates = `ถูก ${formatPercent(hitRate)} เดาได้ ${formatPercent(guessRate)}`;
-  return `เฉพาะ${marketName} รวมทุกรูปแบบที่ยืนยันแล้ว: ${rates} (${countOf(cases, 'ครั้ง')})`;
+  return `เฉพาะ${marketName} รวมทุก pattern ที่ยืนยันแล้ว: ${rates} (${countOf(cases, 'ครั้ง')})`;
 }
 
 /** The checklist. `state` is done, open (still to come), failed or unknown. */
@@ -293,7 +277,7 @@ export function describeTest(tested) {
   const markets = countOf(tested.marketCount, 'ตลาด');
   const finding =
     tested.betterCount === 0
-      ? `จากการทดสอบ ${markets} ไม่มีรูปแบบไหนในกรอบเวลานี้ที่ชนะการเดาชัดเจน`
+      ? `จากการทดสอบ ${markets} ไม่มี pattern ไหนในกรอบเวลานี้ที่ชนะการเดาชัดเจน`
       : `จากการทดสอบ ${markets} มี ${formatCount(tested.betterCount)} สัญญาณในกรอบเวลานี้ที่ชนะการเดาชัดเจน`;
   return `${finding} ${advice}`;
 }

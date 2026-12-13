@@ -6,7 +6,7 @@ import { renderCandleValues } from './legend.js';
 import { renderPatternToolbar } from './pattern-toolbar.js';
 import { renderVerdict } from './verdict.js';
 import { renderWatchlist } from './watchlist.js';
-import { PATTERN_NAMES, PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict } from './wording.js';
+import { PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict, patternTitle } from './wording.js';
 
 const REFRESH_MS = 60_000;
 
@@ -168,8 +168,8 @@ function renderChart(answer, pattern, marketName) {
   priceChart.show(answer, pattern, [state.market, answer.timeframe, state.chosenPatternId].join(' '));
   const label = TIMEFRAME_LABELS[answer.timeframe];
   page.chartName.textContent = `${marketName} · ${label} · Yahoo`;
-  page.patternName.textContent = pattern ? `${PATTERN_NAMES[pattern.name]}: ${PHASE_WORDS[pattern.phase]}` : '';
-  page.chart.setAttribute('aria-label', `กราฟแท่งเทียน${marketName} ${label}${pattern ? ` พบ${PATTERN_NAMES[pattern.name]}` : ''}`);
+  page.patternName.textContent = pattern ? `${patternTitle(pattern.name)}: ${PHASE_WORDS[pattern.phase]}` : '';
+  page.chart.setAttribute('aria-label', `กราฟแท่งเทียน${marketName} ${label}${pattern ? ` พบ ${patternTitle(pattern.name)}` : ''}`);
 }
 
 function showMarkets() {
