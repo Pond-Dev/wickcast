@@ -1,0 +1,23 @@
+{
+  "name": "wickcast",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Finds 11 classic chart patterns, says which way price may go next, and shows how often that call was right before.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc",
+    "calibrate": "node scripts/calibrate.ts"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "lightweight-charts": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  }
+}
