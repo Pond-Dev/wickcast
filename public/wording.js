@@ -50,7 +50,7 @@ export function describeOpenPatterns(patterns, { hasConflict }) {
 /** Green and red are kept for an entry that is open right now, so that nothing else looks like one. */
 const entryTone = (reading) => (isEntryOpen(reading) ? `entry-${TONES[reading.direction]}` : TONES[0]);
 
-const isEntryOpen = ({ phase, hasConflict }) => phase === 'confirmed' && !hasConflict;
+export const isEntryOpen = ({ phase, hasConflict }) => phase === 'confirmed' && !hasConflict;
 
 /** How far a price moved from an earlier one, in money and in percent. */
 export function describeChange(price, earlierPrice) {

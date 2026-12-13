@@ -31,6 +31,7 @@ export interface PatternView extends TradePlan {
   record: PatternRecord | null;
   /** Only for a pattern that can break either way. */
   breakoutShares: { up: number; down: number } | null;
+  /** Null once the entry is open: the chart shows the trade there instead. */
   range: OutcomeRange | null;
   outline: Setup['outline'];
   edges: Edge[];
@@ -83,7 +84,7 @@ export function describePattern({ timeframe, series, chart }: Analysis, active: 
     volumeRose: hasBrokenOut ? didVolumeRise(chart.candles, breakoutIndex) : null,
     record,
     breakoutShares: direction === 0 ? breakoutShares(timeframe, setup.name) : null,
-    range: record && outcomeRange(chart, active, record, firstShownIndex),
+    range: record && phase !== 'confirmed' ? outcomeRange(chart, active, record, firstShownIndex) : null,
     outline: setup.outline.map(([index, outlinePrice]) => [index - firstShownIndex, outlinePrice]),
     edges: setup.edges.map((edge) => edgeToDraw(edge, breakoutIndex ?? Infinity, firstShownIndex)),
   };
@@ -146,7 +147,5 @@ function outcomeRange(chart: Chart, active: ActivePattern, record: PatternRecord
 
 /** The candle at which the pattern reached its current phase, and so the one its record is measured from. */
 function callIndexOf({ phase, tracked: { setup, progress } }: ActivePattern): number {
-  if (phase === 'confirmed') return progress.confirmedIndex!;
-  if (phase === 'confirming') return progress.breakoutIndex!;
-  return setup.readyIndex;
+  return phase === 'confirming' ? progress.breakoutIndex! : setup.readyIndex;
 }

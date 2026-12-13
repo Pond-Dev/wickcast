@@ -1,6 +1,6 @@
 import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createChart } from '/vendor/lightweight-charts.js';
-import { DATE_LOCALE, formatPrice } from './format.js';
-import { STOP_LOSS, TARGET, breakoutName } from './wording.js';
+import { DATE_LOCALE, formatPercent, formatPrice } from './format.js';
+import { STOP_LOSS, TARGET, breakoutName, isEntryOpen } from './wording.js';
 
 /** The view is this many times as long as the leading pattern, so the pattern stands out and its past stays visible. */
 const VIEW_PER_LEAD = 2.2;
@@ -13,6 +13,8 @@ const MIN_CANDLE_WIDTH = 4;
 const VOLUME_TOP = 0.82;
 /** Distance of the "อีก 10 แท่ง" label from the top, level with the legend, in pixels. */
 const FUTURE_LABEL_TOP = 20;
+/** A lower zone has no room for its percentage, in pixels. */
+const ZONE_LABEL_HEIGHT = 18;
 /** How long the newest candle takes to slide to a new price. */
 const SLIDE_MS = 500;
 
@@ -63,7 +65,12 @@ export function createPriceChart(container, onCandle) {
     );
     shownCandles = answer.candles;
     reportCandle();
-    overlay.show(pattern, answer.patterns, { lastIndex: answer.candles.length - 1, horizon: answer.horizonCandles });
+    overlay.show({
+      pattern,
+      openPatterns: answer.patterns,
+      future: { lastIndex: answer.candles.length - 1, horizon: answer.horizonCandles },
+      trade: openTradeOf(answer, pattern),
+    });
 
     levelLines.forEach((line) => series.removePriceLine(line));
     levelLines = (pattern ? levelsOf(pattern) : []).map((level) => series.createPriceLine(level));
@@ -112,6 +119,12 @@ export function createPriceChart(container, onCandle) {
   return { show };
 }
 
+/** The trade that an open entry offers at the price right now. */
+function openTradeOf({ price, reading }, pattern) {
+  const canEnter = pattern !== null && isEntryOpen({ phase: pattern.phase, hasConflict: reading.hasConflict });
+  return canEnter ? { price, target: pattern.target, stop: pattern.stop } : null;
+}
+
 const startOf = ({ outline, edges }) => Math.min(...outline.map(([index]) => index), ...edges.map(([fromIndex]) => fromIndex));
 
 function levelsOf({ direction, breakoutIndex, linePrice, breakUpPrice, breakDownPrice, target, stop }) {
@@ -124,8 +137,8 @@ function levelsOf({ direction, breakoutIndex, linePrice, breakUpPrice, breakDown
     if (breakUpPrice !== null && direction >= 0) levels.push({ ...solid, price: breakUpPrice, color: cssColor('pattern'), title: breakoutName(1) });
     if (breakDownPrice !== null && direction <= 0) levels.push({ ...solid, price: breakDownPrice, color: cssColor('pattern'), title: breakoutName(-1) });
   }
-  if (target !== null) levels.push({ ...dashed, price: target, color: directionColor(direction), title: TARGET });
-  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('ink'), title: STOP_LOSS });
+  if (target !== null) levels.push({ ...dashed, price: target, color: cssColor('up'), title: TARGET });
+  if (stop !== null) levels.push({ ...dashed, price: stop, color: cssColor('down'), title: STOP_LOSS });
   return levels;
 }
 
@@ -138,13 +151,14 @@ function chartTimeConverter(priceTime) {
   return (time) => time + offset;
 }
 
-/** Draws the pattern, the candles a call speaks for, and where price went after similar calls. */
+/** Draws the pattern, the candles a call speaks for, and on them the open trade or where price went after similar calls. */
 class PatternOverlay {
   #chart;
   #series;
   #pattern = null;
   #openPatterns = [];
   #future = null;
+  #trade = null;
   #requestUpdate = () => {};
 
   constructor(chart, series) {
@@ -156,10 +170,11 @@ class PatternOverlay {
     this.#requestUpdate = requestUpdate;
   }
 
-  show(pattern, openPatterns, future) {
+  show({ pattern, openPatterns, future, trade }) {
     this.#pattern = pattern;
     this.#openPatterns = openPatterns;
     this.#future = future;
+    this.#trade = trade;
     this.#requestUpdate();
   }
 
@@ -172,6 +187,7 @@ class PatternOverlay {
       viewOf('bottom', (context, { height }) => {
         this.#drawFuture(context, height);
         this.#drawRange(context);
+        this.#drawTrade(context);
       }),
       viewOf('top', (context) => {
         this.#drawFutureLabel(context);
@@ -229,6 +245,33 @@ class PatternOverlay {
     context.strokeStyle = color;
     context.stroke();
     context.setLineDash([]);
+  }
+
+  /** What an open entry can gain in green and lose in red. */
+  #drawTrade(context) {
+    if (!this.#trade) return;
+    const { price, target, stop } = this.#trade;
+    const shareOf = (level) => formatPercent(Math.abs(level - price) / price, 1);
+    this.#drawZone(context, [price, target], 'up', `+${shareOf(target)}`);
+    this.#drawZone(context, [price, stop], 'down', `−${shareOf(stop)}`);
+  }
+
+  #drawZone(context, prices, color, label) {
+    const [left, right] = this.#futureEdges();
+    const top = this.#series.priceToCoordinate(Math.max(...prices));
+    const bottom = this.#series.priceToCoordinate(Math.min(...prices));
+    context.globalAlpha = 0.25;
+    context.fillStyle = cssColor(color);
+    context.fillRect(left, top, right - left, bottom - top);
+    context.globalAlpha = 1;
+    if (bottom - top < ZONE_LABEL_HEIGHT) return;
+
+    context.fillStyle = cssColor(`${color}-text`);
+    context.font = `700 12px ${getComputedStyle(document.body).fontFamily}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(label, (left + right) / 2, (top + bottom) / 2);
+    context.textBaseline = 'alphabetic';
   }
 
   #drawPattern(context) {
