@@ -3,7 +3,7 @@ import { isTrading, nextOpen } from '../data/trading-hours.ts';
 import type { Series } from '../data/yahoo.ts';
 import { trackPatterns } from '../engine/follow.ts';
 import { averageTrueRange } from '../engine/indicators.ts';
-import { readChart, type Reading } from '../engine/reading.ts';
+import { readChart, readWithOpenCandle, type Reading } from '../engine/reading.ts';
 import { HORIZON_CANDLES } from '../engine/samples.ts';
 import type { Candle, Chart } from '../engine/types.ts';
 import { describePattern } from './pattern-view.ts';
@@ -70,7 +70,8 @@ function analyse(series: Series): Analysis {
 
   const candles = series.candles.slice(-ANALYSED_CANDLES);
   const chart: Chart = { candles, atr: averageTrueRange(candles) };
-  const reading = readChart(chart, trackPatterns(chart), candles.length - 1);
+  const closedReading = readChart(chart, trackPatterns(chart), candles.length - 1);
+  const reading = series.liveCandle ? readWithOpenCandle(closedReading, series.liveCandle) : closedReading;
   const analysis = { series, chart, reading };
   finishedAnalyses.set(series, analysis);
   return analysis;

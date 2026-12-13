@@ -1,5 +1,5 @@
 import { priceAt } from './indicators.ts';
-import type { Chart, Direction, Phase, Setup, TrackedPattern } from './types.ts';
+import type { Candle, Chart, Direction, Phase, Progress, Setup, TrackedPattern } from './types.ts';
 
 /** A pattern without a breakout is `waiting` once price is this close to its line, in ATRs. */
 const WAITING_DISTANCE_ATR = 1;
@@ -45,6 +45,19 @@ export function readChart(chart: Chart, patterns: TrackedPattern[], index: numbe
   return { direction, phase: lead.phase, hasConflict, lead, active };
 }
 
+/**
+ * The same reading while the next candle is still open. A pattern only moves on when a candle closes, but price can
+ * leave the entry before that. In the past it did so in about one of eight candles.
+ */
+export function readWithOpenCandle(reading: Reading, openCandle: Candle): Reading {
+  const active = reading.active.map((pattern): ActivePattern => {
+    const isMissed = pattern.phase === 'confirmed' && isEntryGone(pattern.tracked.progress, openCandle);
+    return isMissed ? { ...pattern, phase: 'late' } : pattern;
+  });
+  const lead = reading.lead && active[reading.active.indexOf(reading.lead)];
+  return { ...reading, active, lead, phase: lead?.phase ?? 'none' };
+}
+
 function toActivePattern(chart: Chart, tracked: TrackedPattern, index: number): ActivePattern {
   const phase = phaseAt(chart, tracked, index);
   return { tracked, phase, direction: directionAt(tracked, index), weight: PHASE_WEIGHT[phase] * tracked.setup.quality };
@@ -73,10 +86,19 @@ export function phaseAt({ candles, atr }: Chart, { setup, progress }: TrackedPat
   }
   if (!hasHappened(progress.confirmedIndex, index)) return 'confirming';
 
-  const wayToTarget = Math.abs(progress.target! - progress.breakoutPrice!);
-  const wayDone = ((price - progress.breakoutPrice!) * progress.direction) / wayToTarget;
-  const isLate = index - progress.confirmedIndex > ENTRY_WINDOW || wayDone > LATE_PROGRESS;
+  const isLate = index - progress.confirmedIndex > ENTRY_WINDOW || isEntryGone(progress, candles[index]);
   return isLate ? 'late' : 'confirmed';
+}
+
+/** Whether a confirmed pattern has nothing left to enter: price ran off, or the trade is already over. */
+function isEntryGone({ direction, breakoutPrice, target, stop }: Progress, { high, low, close }: Candle): boolean {
+  /** How far `price` is past `level` in the direction of the breakout. Negative = on the wrong side. */
+  const past = (price: number, level: number) => (price - level) * direction;
+  const bestPrice = direction > 0 ? high : low;
+  const worstPrice = direction > 0 ? low : high;
+  const isOver = past(worstPrice, stop) <= 0 || past(bestPrice, target!) >= 0;
+  const wayDone = past(close, breakoutPrice!) / past(target!, breakoutPrice!);
+  return isOver || wayDone > LATE_PROGRESS;
 }
 
 /** The line price has to pass next. When both sides count, the nearest one. */

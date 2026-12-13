@@ -112,6 +112,24 @@ test('every timeframe has its own state, and Auto only takes the larger ones', a
   assert.ok(AUTO_TIMEFRAMES.includes(answer.timeframe), answer.timeframe);
 });
 
+test('an entry closes as soon as price leaves it, without waiting for the candle to close', async () => {
+  const closedCount = breakoutIndex + 3;
+  const { linePrice, target, stop } = (await forecast('1d', dailyDoubleTop(closedCount), NOW)).patterns[0];
+  const phaseWhile = async (high: number, low: number, close: number) => {
+    const openCandle = { time: 0, open: linePrice!, high, low, close, volume: 1 };
+    const { reading, patterns, picks } = await forecast('1d', dailyDoubleTop(closedCount, openCandle), NOW);
+    assert.equal(patterns[0].phase, reading.phase);
+    assert.equal(picks.find(({ timeframe }) => timeframe === '1d')!.phase, reading.phase);
+    return reading.phase;
+  };
+  const priceOnTheWay = (share: number) => linePrice! + share * (target! - linePrice!);
+  assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.4), priceOnTheWay(0.4)), 'confirmed');
+  assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.6), priceOnTheWay(0.6)), 'late', 'ran past halfway');
+  assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.6), priceOnTheWay(0.4)), 'confirmed', 'came back in time');
+  assert.equal(await phaseWhile(stop!, linePrice!, linePrice!), 'late', 'touched the stop');
+  assert.equal(await phaseWhile(linePrice!, target!, linePrice!), 'late', 'touched the target');
+});
+
 test('a pattern keeps its id when new candles arrive', async () => {
   const longHistory = [...randomWalk(1500, 3), ...doubleTop];
   const idsAfter = async (count: number) => {
