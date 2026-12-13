@@ -30,7 +30,7 @@ const SHOWN_SYMBOLS = ['GC=F', 'BTC-USD'];
 /** A rule must work on the older part and again on the newer part. */
 const OLDER_PART = 0.7;
 /** Calls inside one period count as one, because markets move together. Longer candles need longer periods. */
-const PERIOD_DAYS: Record<Timeframe, number> = { '5m': 1, '15m': 2, '1h': 7, '4h': 14, '1d': 30, '1wk': 91 };
+const PERIOD_DAYS: Record<Timeframe, number> = { '5m': 1, '15m': 2, '1h': 7, '4h': 14 };
 
 const CACHE_FOLDER = '.cache';
 const STATS_FILE = 'data/stats.json';
@@ -82,8 +82,6 @@ async function collectSamples(timeframe: Timeframe): Promise<Collection> {
     answersByPhase: new Map(),
   };
   for (const [marketType, symbols] of Object.entries(MARKETS)) {
-    // Yahoo's daily forex "close" is the price at the start of the day, so those candles cannot be trusted.
-    if (marketType === 'forex' && timeframe === '1d') continue;
     for (const symbol of symbols) {
       const candles = await loadHistory(symbol, timeframe);
       if (candles) addMarket(collection, marketType, symbol, candles);

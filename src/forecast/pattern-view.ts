@@ -1,10 +1,10 @@
-import type { Series } from '../data/yahoo.ts';
 import { CONFIRM_CANDLES } from '../engine/follow.ts';
 import { priceAt } from '../engine/indicators.ts';
 import { nextBreakout, type ActivePattern } from '../engine/reading.ts';
 import { HORIZON_CANDLES } from '../engine/samples.ts';
 import type { PatternRecord } from '../engine/stats.ts';
 import type { Candle, Chart, Direction, Line, PatternId, Phase, Setup, TrackedPattern } from '../engine/types.ts';
+import type { Analysis } from './forecast.ts';
 import { breakoutShares, recordOf } from './records.ts';
 
 /** With fewer past cases, the range of outcomes is not worth drawing. */
@@ -56,10 +56,10 @@ interface OutcomeRange {
   steps: { low: number; middle: number; high: number }[];
 }
 
-export function describePattern(series: Series, chart: Chart, active: ActivePattern, firstShownIndex: number): PatternView {
+export function describePattern({ timeframe, series, chart }: Analysis, active: ActivePattern, firstShownIndex: number): PatternView {
   const { phase, direction, tracked } = active;
   const { setup, progress } = tracked;
-  const { price, timeframe } = series;
+  const { price } = series;
   const { breakoutIndex } = progress;
   const lastIndex = chart.candles.length - 1;
   const hasBrokenOut = breakoutIndex !== null;

@@ -272,7 +272,7 @@ function checkVolume(hasBrokenOut, volumeRose) {
   return volumeRose ? { state: 'done', text: 'ปริมาณซื้อขายเพิ่มขึ้นตอนทะลุ' } : { state: 'failed', text: 'ปริมาณซื้อขายไม่เพิ่มขึ้นตอนทะลุ' };
 }
 
-const TIMEFRAMES_SMALL_TO_LARGE = ['5m', '15m', '1h', '4h', '1d', '1wk'];
+const TIMEFRAMES_SMALL_TO_LARGE = ['5m', '15m', '1h', '4h'];
 
 function checkLargerTimeframe(direction, picks, timeframe) {
   const larger = TIMEFRAMES_SMALL_TO_LARGE[TIMEFRAMES_SMALL_TO_LARGE.indexOf(timeframe) + 1];

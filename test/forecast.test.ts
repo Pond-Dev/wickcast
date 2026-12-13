@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { AUTO_TIMEFRAMES, CANDLE_SECONDS, TIMEFRAMES, type Timeframe } from '../src/data/timeframes.ts';
+import { AUTO_TIMEFRAMES, CANDLE_SECONDS, TIMEFRAMES, type CandleSize } from '../src/data/timeframes.ts';
 import { DataError, type Series } from '../src/data/yahoo.ts';
 import type { Reading } from '../src/engine/reading.ts';
 import { rulesFingerprint } from '../src/engine/rules.ts';
@@ -14,7 +14,7 @@ const NOW = 0;
 const FIRST_TIME = 1_700_000_000;
 const MORE_THAN_A_WEEK_OF_5M = 2100;
 
-function toSeries(timeframe: Timeframe, candles: Candle[], liveCandle: Candle | null = null): Series {
+function toSeries(timeframe: CandleSize, candles: Candle[], liveCandle: Candle | null = null): Series {
   const timed = (candle: Candle, index: number): Candle => ({ ...candle, time: FIRST_TIME + index * CANDLE_SECONDS[timeframe] });
   return {
     symbol: 'BTC-USD',
@@ -32,18 +32,18 @@ const quietCandles: Candle[] = Array.from({ length: 80 }, (_, time) => ({ time, 
 const doubleTop = drawCandles([[0, 70], [40, 70], [60, 100], [70, 88], [80, 99.5], [100, 76]]);
 const breakoutIndex = doubleTop.findIndex((candle, index) => index > 80 && candle.close < 87);
 
-/** Only the daily chart has a pattern: the first `count` candles of a double top. */
-function dailyDoubleTop(count: number, liveCandle: Candle | null = null): PriceLoader {
+/** Only the 4-hour chart has a pattern: the first `count` candles of a double top. */
+function doubleTopOn4h(count: number, liveCandle: Candle | null = null): PriceLoader {
   return async (timeframe) => {
-    if (timeframe !== '1d') return toSeries(timeframe, quietCandles);
+    if (timeframe !== '4h') return toSeries(timeframe, quietCandles);
     return toSeries(timeframe, doubleTop.slice(0, count), liveCandle);
   };
 }
 
 test('Auto picks the timeframe that has a pattern', async () => {
-  const answer = await forecast('auto', dailyDoubleTop(breakoutIndex - 1), NOW);
+  const answer = await forecast('auto', doubleTopOn4h(breakoutIndex - 1), NOW);
   const lead = answer.patterns[answer.leadIndex!];
-  assert.equal(answer.timeframe, '1d');
+  assert.equal(answer.timeframe, '4h');
   assert.equal(answer.reading.direction, -1);
   assert.ok(['forming', 'waiting'].includes(answer.reading.phase), answer.reading.phase);
   assert.equal(lead.name, 'Double top');
@@ -53,7 +53,7 @@ test('Auto picks the timeframe that has a pattern', async () => {
 });
 
 test('the first close past the line starts the confirmation', async () => {
-  const answer = await forecast('auto', dailyDoubleTop(breakoutIndex + 1), NOW);
+  const answer = await forecast('auto', doubleTopOn4h(breakoutIndex + 1), NOW);
   assert.equal(answer.reading.phase, 'confirming');
   assert.equal(answer.patterns[answer.leadIndex!].candlesHeld, 0);
 });
@@ -61,8 +61,8 @@ test('the first close past the line starts the confirmation', async () => {
 test('an open candle past the line is reported but changes nothing', async () => {
   const before = doubleTop[breakoutIndex - 2];
   const fallingCandle: Candle = { ...before, open: before.close, low: 80, close: 81 };
-  const calm = await forecast('1d', dailyDoubleTop(breakoutIndex - 1), NOW);
-  const falling = await forecast('1d', dailyDoubleTop(breakoutIndex - 1, fallingCandle), NOW);
+  const calm = await forecast('4h', doubleTopOn4h(breakoutIndex - 1), NOW);
+  const falling = await forecast('4h', doubleTopOn4h(breakoutIndex - 1, fallingCandle), NOW);
   assert.equal(calm.patterns[calm.leadIndex!].isCrossing, false);
   assert.equal(falling.patterns[falling.leadIndex!].isCrossing, true);
   assert.deepEqual(falling.reading, calm.reading);
@@ -71,19 +71,21 @@ test('an open candle past the line is reported but changes nothing', async () =>
 test('one timeframe that fails does not stop the others', async () => {
   const loadPrices: PriceLoader = async (timeframe) => {
     if (timeframe === '1h') throw new DataError('down');
-    return dailyDoubleTop(breakoutIndex + 1)(timeframe);
+    return doubleTopOn4h(breakoutIndex + 1)(timeframe);
   };
   const answer = await forecast('auto', loadPrices, NOW);
-  assert.equal(answer.timeframe, '1d');
+  assert.equal(answer.timeframe, '4h');
 });
 
 test("today's change is measured from the last daily close before today", async () => {
   const closedDays = doubleTop.slice(0, 50);
   const openDay: Candle = { ...doubleTop[50], close: 123 };
-  const whileTodayIsOpen = await forecast('1h', dailyDoubleTop(50, openDay), NOW);
-  const afterTodayClosed = await forecast('1h', dailyDoubleTop(50), NOW);
-  assert.equal(whileTodayIsOpen.previousClose, closedDays[49].close);
-  assert.equal(afterTodayClosed.previousClose, closedDays[48].close);
+  const previousCloseWith = async (today: Candle | null) => {
+    const loadPrices: PriceLoader = async (size) => (size === '1d' ? toSeries(size, closedDays, today) : toSeries(size, quietCandles));
+    return (await forecast('1h', loadPrices, NOW)).previousClose;
+  };
+  assert.equal(await previousCloseWith(openDay), closedDays[49].close, 'while today is open');
+  assert.equal(await previousCloseWith(null), closedDays[48].close, 'after today closed');
 });
 
 test("today's change is unknown without the daily chart", async () => {
@@ -114,12 +116,12 @@ test('every timeframe has its own state, and Auto only takes the larger ones', a
 
 test('an entry closes as soon as price leaves it, without waiting for the candle to close', async () => {
   const closedCount = breakoutIndex + 3;
-  const { linePrice, target, stop } = (await forecast('1d', dailyDoubleTop(closedCount), NOW)).patterns[0];
+  const { linePrice, target, stop } = (await forecast('4h', doubleTopOn4h(closedCount), NOW)).patterns[0];
   const phaseWhile = async (high: number, low: number, close: number) => {
     const openCandle = { time: 0, open: linePrice!, high, low, close, volume: 1 };
-    const { reading, patterns, picks } = await forecast('1d', dailyDoubleTop(closedCount, openCandle), NOW);
+    const { reading, patterns, picks } = await forecast('4h', doubleTopOn4h(closedCount, openCandle), NOW);
     assert.equal(patterns[0].phase, reading.phase);
-    assert.equal(picks.find(({ timeframe }) => timeframe === '1d')!.phase, reading.phase);
+    assert.equal(picks.find(({ timeframe }) => timeframe === '4h')!.phase, reading.phase);
     return reading.phase;
   };
   const priceOnTheWay = (share: number) => linePrice! + share * (target! - linePrice!);
@@ -133,7 +135,7 @@ test('an entry closes as soon as price leaves it, without waiting for the candle
 test('a pattern keeps its id when new candles arrive', async () => {
   const longHistory = [...randomWalk(1500, 3), ...doubleTop];
   const idsAfter = async (count: number) => {
-    const answer = await forecast('1d', async (timeframe) => toSeries(timeframe, longHistory.slice(0, count)), NOW);
+    const answer = await forecast('4h', async (timeframe) => toSeries(timeframe, longHistory.slice(0, count)), NOW);
     return answer.patterns.filter(({ name }) => name === 'Double top').map(({ id }) => id);
   };
   const before = await idsAfter(1500 + breakoutIndex - 1);

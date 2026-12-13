@@ -152,19 +152,12 @@ dd { margin: 0; text-align: right; white-space: nowrap; }
 .check.done { color: var(--up); }
 .check.failed { color: var(--down); }
 
-/* Small desktop windows: each timeframe's status moves below its name, so that all seven tabs fit. */
-@media (min-width: 981px) and (max-width: 1360px) {
-  body { grid-template-rows: 56px minmax(0, 1fr); }
-  .timeframes button { height: 48px; line-height: 1.5; }
-  .timeframes span { display: block; margin-left: 0; }
-}
-
 /* Narrow screens: one column that scrolls. The watchlist comes first, because it switches the market. */
-@media (max-width: 980px) {
+@media (max-width: 940px) {
   body { grid-template: auto auto 60dvh auto / minmax(0, 1fr); grid-template-areas: 'header' 'watchlist' 'chart' 'answer'; height: auto; }
   header { flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; }
   h1 { border: 0; }
-  .timeframes { display: grid; flex: 1 0 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); order: 1; }
+  .timeframes { display: grid; flex: 1 0 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); order: 1; }
   .timeframes button, #alerts { height: 44px; }
   .timeframes button { padding: 0; }
   .timeframes [data-timeframe='auto'] { grid-column: 1 / -1; }

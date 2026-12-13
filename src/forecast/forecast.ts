@@ -1,4 +1,4 @@
-import { CANDLE_SECONDS, HOUR, TIMEFRAMES, WEEK, type Timeframe } from '../data/timeframes.ts';
+import { CANDLE_SECONDS, TIMEFRAMES, WEEK, type CandleSize, type Timeframe } from '../data/timeframes.ts';
 import { isTrading, nextOpen } from '../data/trading-hours.ts';
 import type { Series } from '../data/yahoo.ts';
 import { trackPatterns } from '../engine/follow.ts';
@@ -17,9 +17,10 @@ const SHOWN_CANDLES = 260;
 const FUTURE_CANDLES = 16;
 const CANDLES_FOR_TYPICAL_SPACING = 200;
 
-export type PriceLoader = (timeframe: Timeframe) => Promise<Series>;
+export type PriceLoader = (candleSize: CandleSize) => Promise<Series>;
 
-interface Analysis {
+export interface Analysis {
+  timeframe: Timeframe;
   series: Series;
   chart: Chart;
   reading: Reading;
@@ -30,10 +31,10 @@ const finishedAnalyses = new WeakMap<Series, Analysis>();
 
 /** The full answer for one market. Prices and time are handed in, so tests can run offline at any moment. */
 export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoader, now: number) {
-  const analyses = await analyseAllTimeframes(loadPrices);
-  const picks = pickTimeframe(analyses.map(({ series, reading }) => ({ timeframe: series.timeframe, reading })));
+  const [analyses, previousClose] = await Promise.all([analyseAllTimeframes(loadPrices), loadPreviousDailyClose(loadPrices)]);
+  const picks = pickTimeframe(analyses);
   const timeframe = wanted === 'auto' ? picks[0].timeframe : wanted;
-  const chosen = analyses.find(({ series }) => series.timeframe === timeframe) ?? analyse(await loadPrices(timeframe));
+  const chosen = analyses.find((analysis) => analysis.timeframe === timeframe) ?? analyse(timeframe, await loadPrices(timeframe));
 
   const { series, chart, reading } = chosen;
   const firstShownIndex = Math.max(0, chart.candles.length - SHOWN_CANDLES);
@@ -42,15 +43,14 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
     timeframe,
     picks,
     price: series.price,
-    previousClose: previousDailyClose(analyses),
+    previousClose,
     priceTime: series.priceTime,
-    timezone: series.session.timezone,
     market: describeMarket(series, now),
     horizon: { candles: HORIZON_CANDLES, seconds: typicalHorizonSeconds(chart.candles) },
     candles: candles.slice(firstShownIndex),
     futureTimes: futureTimes(series),
     reading: { direction: reading.direction, phase: reading.phase, hasConflict: reading.hasConflict },
-    patterns: reading.active.map((active) => describePattern(series, chart, active, firstShownIndex)),
+    patterns: reading.active.map((active) => describePattern(chosen, active, firstShownIndex)),
     leadIndex: reading.lead ? reading.active.indexOf(reading.lead) : null,
     tested: testOf(timeframe, series.symbol),
   };
@@ -58,13 +58,13 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
 
 /** One timeframe that fails to load does not stop the others. */
 async function analyseAllTimeframes(loadPrices: PriceLoader): Promise<Analysis[]> {
-  const results = await Promise.allSettled(TIMEFRAMES.map(loadPrices));
+  const results = await Promise.allSettled(TIMEFRAMES.map(async (timeframe) => analyse(timeframe, await loadPrices(timeframe))));
   const loaded = results.filter((result) => result.status === 'fulfilled');
   if (loaded.length === 0) throw (results[0] as PromiseRejectedResult).reason;
-  return loaded.map((result) => analyse(result.value));
+  return loaded.map((result) => result.value);
 }
 
-function analyse(series: Series): Analysis {
+function analyse(timeframe: Timeframe, series: Series): Analysis {
   const finished = finishedAnalyses.get(series);
   if (finished) return finished;
 
@@ -72,14 +72,14 @@ function analyse(series: Series): Analysis {
   const chart: Chart = { candles, atr: averageTrueRange(candles) };
   const closedReading = readChart(chart, trackPatterns(chart), candles.length - 1);
   const reading = series.liveCandle ? readWithOpenCandle(closedReading, series.liveCandle) : closedReading;
-  const analysis = { series, chart, reading };
+  const analysis = { timeframe, series, chart, reading };
   finishedAnalyses.set(series, analysis);
   return analysis;
 }
 
-/** Yesterday's closing price, to show today's change. Null when the daily chart did not load. */
-function previousDailyClose(analyses: Analysis[]): number | null {
-  const daily = analyses.find(({ series }) => series.timeframe === '1d')?.series;
+/** Yesterday's closing price, to show today's change. Null when the daily prices did not load. */
+async function loadPreviousDailyClose(loadPrices: PriceLoader): Promise<number | null> {
+  const daily = await loadPrices('1d').catch(() => null);
   if (!daily) return null;
   const isTodayStillOpen = daily.liveCandle !== null;
   const previousDay = daily.candles.at(isTodayStillOpen ? -1 : -2);
@@ -88,8 +88,7 @@ function previousDailyClose(analyses: Analysis[]): number | null {
 
 function describeMarket({ session, timeframe, liveCandleCloses }: Series, now: number) {
   const opensAt = nextOpen(session, now);
-  const isIntraday = CANDLE_SECONDS[timeframe] <= 4 * HOUR;
-  const firstCandleCloses = opensAt !== null && isIntraday ? opensAt + CANDLE_SECONDS[timeframe] : null;
+  const firstCandleCloses = opensAt === null ? null : opensAt + CANDLE_SECONDS[timeframe];
   return {
     isOpen: isTrading(session, now),
     opensAt,

@@ -2,8 +2,6 @@ import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createCha
 import { DATE_LOCALE, formatPrice } from './format.js';
 import { STOP_LOSS, TARGET, breakoutName } from './wording.js';
 
-const HOUR = 3600;
-const INTRADAY_TIMEFRAMES = ['5m', '15m', '1h', '4h'];
 /** The view is this many times as long as the pattern, so the pattern stands out and its past stays visible. */
 const VIEW_PER_PATTERN = 2.2;
 const MIN_CANDLES_IN_VIEW = 80;
@@ -49,8 +47,7 @@ export function createPriceChart(container, onCandle) {
   function show(answer, pattern, view) {
     const isSameView = framedView === view;
     const previousCandle = shownCandles.at(-1);
-    const toChartTime = chartTimeConverter(answer.timeframe, answer.timezone, answer.priceTime);
-    chart.timeScale().applyOptions({ timeVisible: INTRADAY_TIMEFRAMES.includes(answer.timeframe) });
+    const toChartTime = chartTimeConverter(answer.priceTime);
     series.setData([
       ...answer.candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close })),
       ...answer.futureTimes.map((time) => ({ time: toChartTime(time) })),
@@ -130,17 +127,12 @@ function levelsOf({ direction, breakoutIndex, linePrice, breakUpPrice, breakDown
 }
 
 /**
- * The chart library only knows UTC. Intraday candles are moved to the viewer's clock, longer ones become
- * the trading date at the exchange. One offset serves the whole chart, so a clock change cannot repeat an hour.
+ * The chart library only knows UTC, so candles are moved to the viewer's clock.
+ * One offset serves the whole chart, so a clock change cannot repeat an hour.
  */
-function chartTimeConverter(timeframe, timezone, priceTime) {
-  if (INTRADAY_TIMEFRAMES.includes(timeframe)) {
-    const offset = new Date(priceTime * 1000).getTimezoneOffset() * -60;
-    return (time) => time + offset;
-  }
-  const isoDate = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  // After a clock change a day can start at 23:00 the evening before. Three hours later it is surely the right date.
-  return (time) => isoDate.format((time + 3 * HOUR) * 1000);
+function chartTimeConverter(priceTime) {
+  const offset = new Date(priceTime * 1000).getTimezoneOffset() * -60;
+  return (time) => time + offset;
 }
 
 /** Draws the pattern, the candles a call speaks for, and where price went after similar calls. */
@@ -293,7 +285,7 @@ function chartOptions() {
     grid: { vertLines: gridLine, horzLines: gridLine },
     // Room for the legend at the top and for the volume at the bottom.
     rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.16 } },
-    timeScale: { borderVisible: false, secondsVisible: false },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
     crosshair: { mode: CrosshairMode.Normal, vertLine: cursorLine, horzLine: cursorLine },
     localization: { locale: DATE_LOCALE, dateFormat: 'dd MMM yyyy', priceFormatter: formatPrice },
     // The page itself must keep scrolling on a phone.

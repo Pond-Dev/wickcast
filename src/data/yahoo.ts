@@ -1,5 +1,5 @@
 import type { Candle } from '../engine/types.ts';
-import { CANDLE_SECONDS, DAY, HOUR, type Timeframe } from './timeframes.ts';
+import { CANDLE_SECONDS, DAY, HOUR, type CandleSize, type Timeframe } from './timeframes.ts';
 import type { Session } from './trading-hours.ts';
 
 const CHART_URL = 'https://query1.finance.yahoo.com/v8/finance/chart/';
@@ -10,17 +10,17 @@ const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1500;
 
 /** Enough history for the page. */
-const LIVE_RANGE: Record<Timeframe, string> = { '5m': '10d', '15m': '1mo', '1h': '1y', '4h': '730d', '1d': '5y', '1wk': '10y' };
+const LIVE_RANGE: Record<CandleSize, string> = { '5m': '10d', '15m': '1mo', '1h': '1y', '4h': '730d', '1d': '5y' };
 /** The most history Yahoo gives, for the back-test. */
-export const FULL_RANGE: Record<Timeframe, string> = { '5m': '60d', '15m': '60d', '1h': '730d', '4h': '730d', '1d': '10y', '1wk': '10y' };
+export const FULL_RANGE: Record<Timeframe, string> = { '5m': '60d', '15m': '60d', '1h': '730d', '4h': '730d' };
 /** How long downloaded prices are reused before asking again. */
-const REUSE_MS: Record<Timeframe, number> = { '5m': 45_000, '15m': 45_000, '1h': 90_000, '4h': 180_000, '1d': 300_000, '1wk': 1_800_000 };
+const REUSE_MS: Record<CandleSize, number> = { '5m': 45_000, '15m': 45_000, '1h': 90_000, '4h': 180_000, '1d': 300_000 };
 
 const MIN_CANDLES = 60;
 
 export interface Series {
   symbol: string;
-  timeframe: Timeframe;
+  timeframe: CandleSize;
   price: number;
   priceTime: number;
   /** Closed candles only. Patterns are read from these. */
@@ -49,7 +49,7 @@ interface YahooChart {
 const downloads = new Map<string, { startedAt: number; series: Promise<Series> }>();
 
 /** Same as fetchSeries, but reuses a recent download. If Yahoo fails, the last good prices are used again. */
-export function loadSeries(symbol: string, timeframe: Timeframe): Promise<Series> {
+export function loadSeries(symbol: string, timeframe: CandleSize): Promise<Series> {
   const key = `${symbol} ${timeframe}`;
   const previous = downloads.get(key);
   if (previous && Date.now() - previous.startedAt < REUSE_MS[timeframe]) return previous.series;
@@ -63,7 +63,7 @@ export function loadSeries(symbol: string, timeframe: Timeframe): Promise<Series
   return series;
 }
 
-export async function fetchSeries(symbol: string, timeframe: Timeframe, range: string): Promise<Series> {
+export async function fetchSeries(symbol: string, timeframe: CandleSize, range: string): Promise<Series> {
   const url = `${CHART_URL}${encodeURIComponent(symbol)}?interval=${timeframe}&range=${range}`;
   const body = await fetchJson(url);
   const chart: YahooChart | undefined = body?.chart?.result?.[0];
@@ -92,7 +92,7 @@ async function fetchJson(url: string): Promise<any> {
   }
 }
 
-export function parseChart(chart: YahooChart, symbol: string, timeframe: Timeframe, now: number): Series {
+export function parseChart(chart: YahooChart, symbol: string, timeframe: CandleSize, now: number): Series {
   const candles = mergeLatestQuote(readCandles(chart), timeframe);
   if (candles.length < MIN_CANDLES) throw new DataError(`ราคาย้อนหลังของ ${symbol} (${timeframe}) มีไม่พอ`);
 
@@ -135,10 +135,10 @@ function readCandles({ timestamp = [], indicators }: YahooChart): Candle[] {
 }
 
 /** Yahoo adds the latest quote as an extra candle stamped with its own time. This folds it into the candle it belongs to. */
-function mergeLatestQuote(candles: Candle[], timeframe: Timeframe): Candle[] {
+function mergeLatestQuote(candles: Candle[], timeframe: CandleSize): Candle[] {
   if (candles.length < 2) return candles;
   const [previous, latest] = candles.slice(-2);
-  // A clock change makes one day or week up to an hour short. That is still a real candle.
+  // A clock change makes one day up to an hour short. That is still a real candle.
   const clockChangeSlack = CANDLE_SECONDS[timeframe] >= DAY ? 2 * HOUR : 0;
   const isRealCandle = latest.time - previous.time >= CANDLE_SECONDS[timeframe] - clockChangeSlack;
   if (isRealCandle) return candles;
@@ -164,10 +164,9 @@ function readSession({ meta }: YahooChart, now: number): Session {
   };
 }
 
-function candleCloseTime(openTime: number, timeframe: Timeframe, session: Session): number {
+function candleCloseTime(openTime: number, timeframe: CandleSize, session: Session): number {
   const isInSession = openTime >= session.start && openTime < session.end;
   const isStock = session.kind === 'stock';
-  if (timeframe === '1wk') return openTime + (session.kind === 'crypto' ? 7 : 5) * DAY;
   if (timeframe === '1d') {
     if (isInSession) return session.end;
     return openTime + (isStock ? session.end - session.start : DAY);
