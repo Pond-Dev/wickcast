@@ -1,32 +1,60 @@
-import { CandlestickSeries, CrosshairMode, LineStyle, createChart } from '/vendor/lightweight-charts.js';
+import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createChart } from '/vendor/lightweight-charts.js';
 import { formatPrice } from './format.js';
 
 const HOUR = 3600;
 const INTRADAY_TIMEFRAMES = ['15m', '1h', '4h'];
-/** Room per candle that keeps single candles readable, in pixels. */
-const COMFORTABLE_CANDLE_WIDTH = 8;
-const CANDLES_BEFORE_PATTERN = 12;
+/** The view is this many times as long as the pattern, so the pattern stands out and its past stays visible. */
+const VIEW_PER_PATTERN = 2.2;
+const MIN_CANDLES_IN_VIEW = 80;
+/** Narrower candles turn into lines, in pixels. */
+const MIN_CANDLE_WIDTH = 4;
+/** The volume bars keep to the bottom of the chart, under the candles. */
+const VOLUME_TOP = 0.82;
+/** Distance of the "Next 10" label from the top, level with the legend, in pixels. */
+const FUTURE_LABEL_TOP = 20;
 
 /** Colours live in style.css, so the chart and the page cannot drift apart. */
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const directionColor = (direction) => cssColor(direction > 0 ? 'up' : direction < 0 ? 'down' : 'unclear');
 
-/** A candlestick chart that can show one answer of the server with one of its patterns. */
-export function createPriceChart(container) {
+/**
+ * A candlestick chart that can show one answer of the server with one of its patterns.
+ * `onCandle` gets the candle under the cursor and the one before it, or the latest two without a cursor.
+ */
+export function createPriceChart(container, onCandle) {
   const chart = createChart(container, chartOptions());
+  const volumeSeries = chart.addSeries(HistogramSeries, volumeOptions());
+  volumeSeries.priceScale().applyOptions({ scaleMargins: { top: VOLUME_TOP, bottom: 0 } });
   const series = chart.addSeries(CandlestickSeries, candleOptions());
   const overlay = new PatternOverlay(chart, series);
   series.attachPrimitive(overlay);
   let levelLines = [];
   let framedView = null;
+  let shownCandles = [];
+  chart.subscribeCrosshairMove(({ logical }) => reportCandle(logical));
+
+  function reportCandle(index) {
+    const position = shownCandles[index] ? index : shownCandles.length - 1;
+    onCandle(shownCandles[position], shownCandles[position - 1]);
+  }
 
   function show(answer, pattern, view) {
     const toChartTime = chartTimeConverter(answer.timeframe, answer.timezone, answer.priceTime);
+    chart.timeScale().applyOptions({ timeVisible: INTRADAY_TIMEFRAMES.includes(answer.timeframe) });
     series.setData([
       ...answer.candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close })),
       ...answer.futureTimes.map((time) => ({ time: toChartTime(time) })),
     ]);
-    overlay.setPattern(pattern);
+    volumeSeries.setData(
+      answer.candles.map(({ time, open, close, volume }) => ({
+        time: toChartTime(time),
+        value: volume,
+        color: cssColor(close >= open ? 'up-volume' : 'down-volume'),
+      })),
+    );
+    shownCandles = answer.candles;
+    reportCandle(shownCandles.length - 1);
+    overlay.show(pattern, { lastIndex: answer.candles.length - 1, horizon: answer.horizon.candles });
 
     levelLines.forEach((line) => series.removePriceLine(line));
     levelLines = (pattern ? levelsOf(pattern) : []).map((level) => series.createPriceLine(level));
@@ -39,11 +67,11 @@ export function createPriceChart(container) {
   }
 
   function frame({ candles, futureTimes }, pattern) {
-    const lastIndex = candles.length - 1;
-    const fittingCandles = Math.floor(container.clientWidth / COMFORTABLE_CANDLE_WIDTH);
-    const firstByWidth = lastIndex + futureTimes.length - fittingCandles;
-    const firstByPattern = pattern ? startOf(pattern) - CANDLES_BEFORE_PATTERN : firstByWidth;
-    chart.timeScale().setVisibleLogicalRange({ from: Math.min(firstByWidth, firstByPattern), to: lastIndex + futureTimes.length });
+    const end = candles.length - 1 + futureTimes.length;
+    const patternLength = pattern ? end - startOf(pattern) : 0;
+    const wantedCandles = Math.max(MIN_CANDLES_IN_VIEW, patternLength * VIEW_PER_PATTERN);
+    const mostCandles = Math.min(end, container.clientWidth / MIN_CANDLE_WIDTH);
+    chart.timeScale().setVisibleLogicalRange({ from: end - Math.min(wantedCandles, mostCandles), to: end });
   }
 
   return { show };
@@ -80,11 +108,12 @@ function chartTimeConverter(timeframe, timezone, priceTime) {
   return (time) => isoDate.format((time + 3 * HOUR) * 1000);
 }
 
-/** Draws the pattern itself and where price went after similar calls. */
+/** Draws the pattern, the candles a call speaks for, and where price went after similar calls. */
 class PatternOverlay {
   #chart;
   #series;
   #pattern = null;
+  #future = null;
   #requestUpdate = () => {};
 
   constructor(chart, series) {
@@ -96,17 +125,27 @@ class PatternOverlay {
     this.#requestUpdate = requestUpdate;
   }
 
-  setPattern(pattern) {
+  show(pattern, future) {
     this.#pattern = pattern;
+    this.#future = future;
     this.#requestUpdate();
   }
 
   paneViews() {
     const viewOf = (layer, draw) => ({
       zOrder: () => layer,
-      renderer: () => ({ draw: (target) => target.useMediaCoordinateSpace(({ context }) => draw(context)) }),
+      renderer: () => ({ draw: (target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => draw(context, mediaSize)) }),
     });
-    return [viewOf('bottom', (context) => this.#drawRange(context)), viewOf('top', (context) => this.#drawPattern(context))];
+    return [
+      viewOf('bottom', (context, { height }) => {
+        this.#drawFuture(context, height);
+        this.#drawRange(context);
+      }),
+      viewOf('top', (context) => {
+        this.#drawFutureLabel(context);
+        this.#drawPattern(context);
+      }),
+    ];
   }
 
   /** Keeps the target, the stop and the range of outcomes in view. */
@@ -119,6 +158,28 @@ class PatternOverlay {
     return { priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } };
   }
 
+  /** Marks the candles that have not happened yet but that the call is about. */
+  #drawFuture(context, height) {
+    if (!this.#future) return;
+    const [left, right] = this.#futureEdges();
+    context.fillStyle = cssColor('future');
+    context.fillRect(left, 0, right - left, height);
+  }
+
+  #drawFutureLabel(context) {
+    if (!this.#future) return;
+    const [left, right] = this.#futureEdges();
+    context.fillStyle = cssColor('soft');
+    context.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+    context.textAlign = 'center';
+    context.fillText(`Next ${this.#future.horizon}`, (left + right) / 2, FUTURE_LABEL_TOP);
+  }
+
+  #futureEdges() {
+    const { lastIndex, horizon } = this.#future;
+    return [this.#toX(lastIndex + 0.5), this.#toX(lastIndex + horizon + 0.5)];
+  }
+
   #drawRange(context) {
     if (!this.#pattern?.range) return;
     const { direction, range } = this.#pattern;
@@ -127,7 +188,7 @@ class PatternOverlay {
     const color = directionColor(direction);
 
     this.#trace(context, [callPoint, ...pointsOf('high'), ...pointsOf('low').reverse()]);
-    context.globalAlpha = 0.14;
+    context.globalAlpha = 0.2;
     context.fillStyle = color;
     context.fill();
     context.globalAlpha = 1;
@@ -144,7 +205,7 @@ class PatternOverlay {
     if (!this.#pattern) return;
     const { outline, edges, breakoutIndex, linePrice } = this.#pattern;
     context.strokeStyle = cssColor('pattern');
-    context.lineWidth = 2.5;
+    context.lineWidth = 2;
     context.lineJoin = 'round';
     context.lineCap = 'round';
     for (const [fromIndex, fromPrice, toIndex, toPrice] of edges) {
@@ -162,7 +223,7 @@ class PatternOverlay {
     context.beginPath();
     context.arc(this.#toX(index), this.#series.priceToCoordinate(price), 5, 0, 2 * Math.PI);
     context.fillStyle = cssColor('pattern');
-    context.strokeStyle = cssColor('ground');
+    context.strokeStyle = cssColor('paper');
     context.lineWidth = 2;
     context.fill();
     context.stroke();
@@ -184,19 +245,22 @@ class PatternOverlay {
 }
 
 function chartOptions() {
+  const gridLine = { color: cssColor('line'), style: LineStyle.Dotted };
+  const cursorLine = { labelBackgroundColor: cssColor('ink') };
   return {
     autoSize: true,
     layout: {
-      background: { color: cssColor('ground') },
-      textColor: cssColor('muted'),
+      background: { color: cssColor('paper') },
+      textColor: cssColor('ink'),
       fontFamily: getComputedStyle(document.body).fontFamily,
-      fontSize: 13,
+      fontSize: 12,
     },
-    grid: { vertLines: { visible: false }, horzLines: { color: cssColor('panel') } },
-    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.06, bottom: 0.06 } },
-    timeScale: { borderColor: cssColor('rule'), timeVisible: true, secondsVisible: false },
-    crosshair: { mode: CrosshairMode.Normal },
-    localization: { priceFormatter: formatPrice },
+    grid: { vertLines: gridLine, horzLines: gridLine },
+    // Room for the legend at the top and for the volume at the bottom.
+    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.16 } },
+    timeScale: { borderVisible: false, secondsVisible: false },
+    crosshair: { mode: CrosshairMode.Normal, vertLine: cursorLine, horzLine: cursorLine },
+    localization: { locale: 'en-GB', dateFormat: 'dd MMM yyyy', priceFormatter: formatPrice },
     // The page itself must keep scrolling on a phone.
     handleScroll: { vertTouchDrag: false },
   };
@@ -204,12 +268,17 @@ function chartOptions() {
 
 function candleOptions() {
   return {
-    upColor: cssColor('ground'),
+    upColor: cssColor('up'),
     borderUpColor: cssColor('up'),
     wickUpColor: cssColor('up'),
     downColor: cssColor('down'),
     borderDownColor: cssColor('down'),
     wickDownColor: cssColor('down'),
-    priceLineVisible: false,
+    priceLineStyle: LineStyle.Dotted,
   };
+}
+
+/** An own price scale, so that volume does not squeeze the prices. */
+function volumeOptions() {
+  return { priceScaleId: 'volume', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false };
 }

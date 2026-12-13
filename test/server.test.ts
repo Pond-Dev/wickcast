@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdir } from 'node:fs/promises';
 import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 
@@ -23,10 +24,9 @@ test('every file the page needs is served', async () => {
   const pageResponse = await fetch(`http://localhost:${PORT}/`);
   const html = await pageResponse.text();
   const linkedFiles = [...html.matchAll(/(?:href|src)="(\/[^"]+)"/g)].map((match) => match[1]);
-  const modules = ['/alerts.js', '/chart.js', '/dom.js', '/format.js', '/gallery.js', '/panel.js', '/wording.js', '/vendor/lightweight-charts.js'];
-  const fonts = [400, 500, 600, 700].map((weight) => `/fonts/${weight}.woff2`);
   assert.ok(linkedFiles.includes('/app.js'));
-  for (const path of [...linkedFiles, ...modules, ...fonts]) assert.equal(await statusOf(path), 200, path);
+  const scripts = (await readdir('public')).filter((file) => file.endsWith('.js')).map((file) => `/${file}`);
+  for (const path of [...linkedFiles, ...scripts, '/vendor/lightweight-charts.js']) assert.equal(await statusOf(path), 200, path);
 });
 
 test('nothing else on disk can be reached', async () => {

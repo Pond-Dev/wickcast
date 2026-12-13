@@ -1,35 +1,39 @@
 import { alertAboutChanges, areAlertsOn, toggleAlerts } from './alerts.js';
 import { createPriceChart } from './chart.js';
-import { MARKET_NAMES, TIMEFRAME_LABELS, formatMoment, formatPrice } from './format.js';
-import { renderGallery } from './gallery.js';
-import { renderPanel } from './panel.js';
-import { PHASE_WORDS, describeTest, describeVerdict } from './wording.js';
+import { renderDetails } from './details.js';
+import { MARKET_NAMES, MARKET_SOURCES, TIMEFRAME_LABELS, formatMoment, formatPrice } from './format.js';
+import { renderCandleValues } from './legend.js';
+import { renderPatternToolbar } from './pattern-toolbar.js';
+import { renderVerdict } from './verdict.js';
+import { renderWatchlist } from './watchlist.js';
+import { PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict } from './wording.js';
 
 const REFRESH_MS = 60_000;
-const ARROWS = { 1: '▲', '-1': '▼', 0: '' };
 
 const page = {
-  price: document.getElementById('price'),
-  marketStatus: document.getElementById('market-status'),
   alerts: document.getElementById('alerts'),
+  patternToolbar: document.getElementById('pattern-toolbar'),
   message: document.getElementById('message'),
-  content: document.getElementById('content'),
   chart: document.getElementById('chart'),
-  legend: document.getElementById('legend'),
+  chartName: document.getElementById('chart-name'),
+  candleValues: { prices: document.getElementById('candle-prices'), volume: document.getElementById('candle-volume') },
+  patternName: document.getElementById('pattern-name'),
   testNote: document.getElementById('test-note'),
-  panel: document.getElementById('panel'),
-  gallery: document.getElementById('gallery'),
-  marketButtons: [...document.querySelectorAll('[data-market]')],
+  watchlist: document.getElementById('watchlist'),
+  marketName: document.getElementById('market-name'),
+  marketSource: document.getElementById('market-source'),
+  price: document.getElementById('price'),
+  change: document.getElementById('change'),
+  marketStatus: document.getElementById('market-status'),
+  verdict: document.getElementById('verdict'),
+  details: document.getElementById('details'),
   timeframeButtons: [...document.querySelectorAll('[data-timeframe]')],
 };
 
-/** `answer` is null until the first one for this market and timeframe has arrived. */
-const state = { ...readAddress(), answer: null, chosenPatternId: null };
+/** `answer` is null until the first one for this market and timeframe has arrived. `autoAnswers` feeds the watchlist. */
+const state = { ...readAddress(), answer: null, chosenPatternId: null, autoAnswers: {} };
 let priceChart = null;
 
-for (const button of page.marketButtons) {
-  button.addEventListener('click', () => switchTo({ market: button.dataset.market }));
-}
 for (const button of page.timeframeButtons) {
   button.addEventListener('click', () => switchTo({ timeframe: button.dataset.timeframe }));
 }
@@ -37,12 +41,14 @@ page.alerts.addEventListener('click', async () => {
   const problem = await toggleAlerts();
   renderAlertButton();
   showMessage(problem);
-  if (areAlertsOn()) checkForAlerts();
+  // The first look only remembers the state of things, so take it now and not a minute from now.
+  if (areAlertsOn()) loadWatchlist();
 });
 window.addEventListener('hashchange', () => switchTo(readAddress()));
 
 renderAlertButton();
-renderButtons();
+renderTimeframes();
+showMarkets();
 showMessage('Loading prices…');
 refresh();
 setInterval(refresh, REFRESH_MS);
@@ -61,19 +67,20 @@ function switchTo(change) {
   if (next.market === state.market && next.timeframe === state.timeframe) return;
   Object.assign(state, next, { answer: null, chosenPatternId: null });
   location.hash = `${state.market}/${state.timeframe}`;
-  clearQuote();
-  renderButtons();
+  if (document.body.dataset.answer === 'current') document.body.dataset.answer = 'outdated';
+  document.title = 'Wickcast';
+  renderTimeframes();
+  showMarkets();
   loadAnswer();
 }
 
 function refresh() {
   loadAnswer();
-  if (areAlertsOn()) checkForAlerts();
+  loadWatchlist();
 }
 
 async function loadAnswer() {
   const { market, timeframe } = state;
-  page.content.setAttribute('aria-busy', state.answer === null);
   let answer = null;
   let problem = null;
   try {
@@ -92,7 +99,7 @@ async function loadAnswer() {
     showMessage(`${problem} Still showing the last answer.`);
   } else {
     // What is on screen belongs to the previous market or timeframe.
-    page.content.hidden = true;
+    document.body.dataset.answer = 'missing';
     showMessage(problem);
   }
 }
@@ -109,11 +116,13 @@ async function fetchForecast(market, timeframe) {
   return body;
 }
 
-/** Looks at both markets on every Auto timeframe, whatever is on screen. A failed look is simply tried again later. */
-async function checkForAlerts() {
+/** Looks at both markets, whatever is on screen. The watchlist says when a look failed, and the next one is a minute away. */
+async function loadWatchlist() {
   for (const market of Object.keys(MARKET_NAMES)) {
     const answer = await fetchForecast(market, 'auto').catch(() => null);
-    if (answer) alertAboutChanges(market, answer.picks);
+    state.autoAnswers[market] = answer;
+    showMarkets();
+    if (answer && areAlertsOn()) alertAboutChanges(market, answer.picks);
   }
 }
 
@@ -121,16 +130,16 @@ function render() {
   const { answer, market } = state;
   const pattern = answer.patterns.find(({ id }) => id === state.chosenPatternId) ?? answer.patterns[answer.leadIndex] ?? null;
   const marketName = MARKET_NAMES[market];
-  page.content.hidden = false;
-  page.content.setAttribute('aria-busy', false);
+  document.body.dataset.answer = 'current';
 
-  renderButtons();
-  renderQuote(answer);
-  renderPanel(page.panel, { answer, pattern, marketName, now: Date.now() / 1000 });
-  renderGallery(page.gallery, answer.patterns, pattern, choosePattern);
+  renderTimeframes();
+  renderPatternToolbar(page.patternToolbar, answer.patterns, pattern, choosePattern);
   renderChart(answer, pattern, marketName);
+  renderQuote(answer);
+  renderVerdict(page.verdict, answer);
+  renderDetails(page.details, { answer, pattern, marketName, now: Date.now() / 1000 });
   page.testNote.textContent = describeTest(answer.tested);
-  document.title = `${marketName} ${formatPrice(answer.price)} · ${describeVerdict(answer).word} · Wickcast`;
+  document.title = `${marketName} ${formatPrice(answer.price)}: ${describeVerdict(answer).word} | Wickcast`;
 }
 
 function choosePattern(pattern) {
@@ -138,52 +147,55 @@ function choosePattern(pattern) {
   render();
 }
 
-function renderQuote({ price, priceTime, market }) {
+function renderQuote({ price, previousClose, priceTime, market }) {
+  page.marketName.textContent = MARKET_NAMES[state.market];
+  page.marketSource.textContent = MARKET_SOURCES[state.market];
   page.price.textContent = formatPrice(price);
+  if (previousClose === null) {
+    page.change.textContent = '';
+  } else {
+    const { amount, percent, tone } = describeChange(price, previousClose);
+    page.change.textContent = `${amount} ${percent} today`;
+    page.change.className = tone;
+  }
   const status = market.isOpen ? 'Market open' : 'Market closed';
   const opening = market.opensAt === null ? '' : `, opens ${formatMoment(market.opensAt)}`;
   page.marketStatus.textContent = `${status}${opening}. Price from ${formatMoment(priceTime)}.`;
 }
 
-function clearQuote() {
-  page.price.textContent = '…';
-  page.marketStatus.textContent = '';
-}
-
 function renderChart(answer, pattern, marketName) {
-  // Created late, because the library measures its container and that is hidden until now.
-  priceChart ??= createPriceChart(page.chart);
+  priceChart ??= createPriceChart(page.chart, (candle, previousCandle) => renderCandleValues(page.candleValues, candle, previousCandle));
   priceChart.show(answer, pattern, [state.market, answer.timeframe, pattern?.id].join(' '));
   const label = TIMEFRAME_LABELS[answer.timeframe];
+  page.chartName.textContent = `${marketName} · ${label} · Yahoo`;
+  page.patternName.textContent = pattern ? `${pattern.name}, ${PHASE_WORDS[pattern.phase].toLowerCase()}` : '';
   page.chart.setAttribute('aria-label', `${marketName} ${label} candles${pattern ? ` with ${pattern.name}` : ''}`);
-  page.legend.textContent = pattern?.range
-    ? 'Blue: the pattern. Shaded: where price went in the middle 60% of past cases, with the middle case dashed.'
-    : pattern
-      ? 'Blue: the pattern.'
-      : '';
 }
 
-function renderButtons() {
-  for (const button of page.marketButtons) {
-    button.setAttribute('aria-pressed', button.dataset.market === state.market);
-  }
+function showMarkets() {
+  renderWatchlist(page.watchlist, state.autoAnswers, state.market, (market) => switchTo({ market }));
+}
+
+function renderTimeframes() {
   for (const button of page.timeframeButtons) {
     const { timeframe } = button.dataset;
     button.setAttribute('aria-pressed', timeframe === state.timeframe);
-    button.querySelector('span').textContent = timeframeStatus(timeframe);
+    const status = button.querySelector('span');
+    const { text, tone } = describeTimeframe(timeframe);
+    status.textContent = text;
+    status.className = tone;
   }
 }
 
-function timeframeStatus(timeframe) {
+/** The short state next to a timeframe, coloured when it has a direction. */
+function describeTimeframe(timeframe) {
   const { answer } = state;
-  if (timeframe === '15m') return 'Not tested';
-  if (!answer) return '…';
-  if (timeframe === 'auto') return `Picks ${TIMEFRAME_LABELS[answer.picks[0].timeframe]}`;
+  if (timeframe === '15m') return { text: 'Not tested', tone: '' };
+  if (!answer) return { text: '…', tone: '' };
+  if (timeframe === 'auto') return { text: `Picks ${TIMEFRAME_LABELS[answer.picks[0].timeframe]}`, tone: '' };
 
   const pick = answer.picks.find((candidate) => candidate.timeframe === timeframe);
-  if (!pick) return 'No prices';
-  if (pick.hasConflict) return 'Not clear';
-  return `${ARROWS[pick.direction]} ${PHASE_WORDS[pick.phase]}`.trim();
+  return pick ? describePick(pick) : { text: 'No prices', tone: '' };
 }
 
 function renderAlertButton() {

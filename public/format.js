@@ -8,6 +8,8 @@ const WHOLE_NUMBERS_FROM = 10_000;
 
 export const MARKET_NAMES = { gold: 'Gold', bitcoin: 'Bitcoin' };
 
+export const MARKET_SOURCES = { gold: 'COMEX future, Yahoo Finance', bitcoin: 'US dollars, Yahoo Finance' };
+
 export const TIMEFRAME_LABELS = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D', '1wk': '1W' };
 
 export const CANDLE_NAMES = { '15m': '15-minute', '1h': '1-hour', '4h': '4-hour', '1d': 'daily', '1wk': 'weekly' };
@@ -18,6 +20,12 @@ export function formatPrice(price) {
 }
 
 export const formatPercent = (fraction, digits = 0) => `${(fraction * 100).toFixed(digits)}%`;
+
+/** Puts the sign in front, with a minus as wide as the plus so that columns line up. */
+export const formatSigned = (value, format) => `${value < 0 ? '−' : '+'}${format(Math.abs(value))}`;
+
+/** A large count in short, such as "123.58K". */
+export const formatVolume = (volume) => volume.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 
 export const formatCount = (count) => count.toLocaleString('en-US');
 

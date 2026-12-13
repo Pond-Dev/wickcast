@@ -21,9 +21,7 @@ const CONTENT_TYPES: Record<string, string> = {
   js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
   svg: 'image/svg+xml',
-  woff2: 'font/woff2',
 };
-const FONT_FOLDER = 'node_modules/@fontsource/ibm-plex-sans/files';
 
 /** Only these files are served, so no request can reach anything else on disk. */
 const FILES: Record<string, string> = {
@@ -33,16 +31,15 @@ const FILES: Record<string, string> = {
   '/app.js': 'public/app.js',
   '/alerts.js': 'public/alerts.js',
   '/chart.js': 'public/chart.js',
+  '/details.js': 'public/details.js',
   '/dom.js': 'public/dom.js',
   '/format.js': 'public/format.js',
-  '/gallery.js': 'public/gallery.js',
-  '/panel.js': 'public/panel.js',
+  '/legend.js': 'public/legend.js',
+  '/pattern-toolbar.js': 'public/pattern-toolbar.js',
+  '/verdict.js': 'public/verdict.js',
+  '/watchlist.js': 'public/watchlist.js',
   '/wording.js': 'public/wording.js',
   '/vendor/lightweight-charts.js': 'node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs',
-  '/fonts/400.woff2': `${FONT_FOLDER}/ibm-plex-sans-latin-400-normal.woff2`,
-  '/fonts/500.woff2': `${FONT_FOLDER}/ibm-plex-sans-latin-500-normal.woff2`,
-  '/fonts/600.woff2': `${FONT_FOLDER}/ibm-plex-sans-latin-600-normal.woff2`,
-  '/fonts/700.woff2': `${FONT_FOLDER}/ibm-plex-sans-latin-700-normal.woff2`,
 };
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {

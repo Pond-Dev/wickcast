@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findChanges } from '../public/alerts.js';
-import { formatDuration, formatPrice } from '../public/format.js';
-import { describeChecks, describeEvidence, describeLevels, describePhase, describeTest, describeVerdict } from '../public/wording.js';
+import { formatDuration, formatPrice, formatVolume } from '../public/format.js';
+import {
+  describeCandle,
+  describeChange,
+  describeChecks,
+  describeEvidence,
+  describeLevels,
+  describePhase,
+  describePick,
+  describeTest,
+  describeVerdict,
+} from '../public/wording.js';
 
 const NOW = 1_000;
 
@@ -50,7 +60,25 @@ test('the verdict names the direction and what to wait for', () => {
   const verdict = describeVerdict(answerWith(waitingPattern));
   assert.equal(verdict.period, 'Next 10 candles, about 10 hours');
   assert.equal(verdict.word, 'Down');
-  assert.equal(verdict.reason, 'Double top is close to its line. It needs a close below 95.00.');
+  assert.equal(verdict.reason, 'Double top is close to its line.');
+  assert.deepEqual(verdict.keyPrice, { label: 'Needs a close below', value: '95.00' });
+});
+
+test('the deciding price follows the phase', () => {
+  const keyPriceOf = (pattern) => describeVerdict(answerWith(pattern)).keyPrice;
+  assert.deepEqual(keyPriceOf({ ...confirmedPattern, phase: 'confirming' }), { label: 'Has to stay below', value: '95.00' });
+  assert.deepEqual(keyPriceOf(confirmedPattern), { label: 'Wrong if it goes above', value: '101.00' });
+  assert.deepEqual(keyPriceOf({ ...confirmedPattern, direction: 1, stop: 90 }), { label: 'Wrong if it goes below', value: '90.00' });
+  assert.equal(keyPriceOf({ ...waitingPattern, direction: 0 }), null);
+});
+
+test('the steps show how far a pattern has come', () => {
+  const stepsOf = (pattern) =>
+    describeVerdict(answerWith(pattern)).steps.map(({ label, isReached, isCurrent }) => `${isReached ? '+' : '-'}${label}${isCurrent ? ' now' : ''}`);
+  assert.deepEqual(stepsOf(waitingPattern), ['+Forming', '+Waiting now', '-Confirming', '-Confirmed']);
+  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'confirming', candlesHeld: 1 }), ['+Forming', '+Waiting', '+Confirming 1 of 2 now', '-Confirmed']);
+  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'late' }), ['+Forming', '+Waiting', '+Confirming', '+Too late now']);
+  assert.deepEqual(stepsOf({ ...waitingPattern, phase: 'trend' }), [], 'a trend has no breakout to wait for');
 });
 
 test('the verdict admits when there is no clear answer', () => {
@@ -109,6 +137,30 @@ test('the checklist follows the breakout, the volume and the larger timeframe', 
   assert.deepEqual(statesOf({ ...confirmedPattern, volumeRose: false }, 1), ['done', 'done', 'failed', 'failed']);
 });
 
+test('a timeframe is summed up in a few words', () => {
+  assert.deepEqual(describePick({ direction: -1, phase: 'waiting', hasConflict: false }), { text: '▼ Waiting', tone: 'down' });
+  assert.deepEqual(describePick({ direction: 0, phase: 'none', hasConflict: false }), { text: 'No pattern', tone: 'unclear' });
+  assert.deepEqual(describePick({ direction: 0, phase: 'waiting', hasConflict: true }), { text: 'Not clear', tone: 'unclear' });
+});
+
+test('changes always show their sign', () => {
+  assert.deepEqual(describeChange(102, 100), { amount: '+2.00', percent: '+2.00%', tone: 'up' });
+  assert.deepEqual(describeChange(98.5, 100), { amount: '−1.50', percent: '−1.50%', tone: 'down' });
+  assert.deepEqual(describeChange(100, 100), { amount: '+0.00', percent: '+0.00%', tone: 'unclear' });
+});
+
+test('the legend compares a candle with the one before it', () => {
+  const candle = { open: 101, high: 105, low: 99, close: 104, volume: 123_580 };
+  const { prices, volume, tone } = describeCandle(candle, { close: 100 });
+  assert.deepEqual(prices.map(([label, value]) => label + value), ['O101.00', 'H105.00', 'L99.00', 'C104.00', '+4.00 (+4.00%)']);
+  assert.equal(volume, '123.58K');
+  assert.equal(tone, 'up');
+
+  const firstCandle = describeCandle({ ...candle, volume: 0 }, undefined);
+  assert.equal(firstCandle.prices.at(-1)[1], '+3.00 (+2.97%)', 'measured from its own open');
+  assert.equal(firstCandle.volume, 'no data');
+});
+
 test('alerts come only when a pattern becomes waiting or confirmed', () => {
   const states = new Map();
   const look = (phase, hasConflict = false) =>
@@ -120,7 +172,8 @@ test('alerts come only when a pattern becomes waiting or confirmed', () => {
   assert.equal(look('waiting', true).length, 0, 'patterns disagree');
 });
 
-test('prices and durations are short', () => {
+test('prices, volumes and durations are short', () => {
+  assert.equal(formatVolume(253_970_000), '253.97M');
   assert.equal(formatPrice(3743.7), '3,743.70');
   assert.equal(formatPrice(48234.4), '48,234');
   assert.deepEqual([90, 3600, 14 * 86_400, 70 * 86_400].map(formatDuration), ['2 min', '1 hour', '14 days', '10 weeks']);

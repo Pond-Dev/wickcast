@@ -1,5 +1,5 @@
 /** Every sentence on the page that depends on the answer. No drawing here, so all of it can be tested. */
-import { CANDLE_NAMES, formatCount, formatDuration, formatPercent, formatPrice, plural } from './format.js';
+import { CANDLE_NAMES, formatCount, formatDuration, formatPercent, formatPrice, formatSigned, formatVolume, plural } from './format.js';
 
 const CONFIRM_CANDLES = 2;
 
@@ -15,29 +15,91 @@ export const PHASE_WORDS = {
   none: 'No pattern',
 };
 
-/** The big answer at the top of the panel. */
+const ARROWS = { 1: '▲ ', 0: '', '-1': '▼ ' };
+
+/** The name of a direction's colour in style.css. */
+export const TONES = { 1: 'up', 0: 'unclear', '-1': 'down' };
+
+/** The state of one timeframe in a few words, such as "▼ Waiting". */
+export function describePick({ direction, phase, hasConflict }) {
+  if (hasConflict) return { text: 'Not clear', tone: TONES[0] };
+  return { text: ARROWS[direction] + PHASE_WORDS[phase], tone: TONES[direction] };
+}
+
+/** How far a price moved from an earlier one, in money and in percent. */
+export function describeChange(price, earlierPrice) {
+  const change = price - earlierPrice;
+  return {
+    amount: formatSigned(change, formatPrice),
+    percent: formatSigned(change / earlierPrice, (share) => formatPercent(share, 2)),
+    tone: TONES[Math.sign(change)],
+  };
+}
+
+/** One candle as [label, value] pairs. `previous` is missing for the first candle of the chart. */
+export function describeCandle({ open, high, low, close, volume }, previous) {
+  const { amount, percent } = describeChange(close, previous?.close ?? open);
+  const prices = [
+    ['O', formatPrice(open)],
+    ['H', formatPrice(high)],
+    ['L', formatPrice(low)],
+    ['C', formatPrice(close)],
+    ['', `${amount} (${percent})`],
+  ];
+  // 0 means that Yahoo did not send the volume.
+  const volumeText = volume > 0 ? formatVolume(volume) : 'no data';
+  return { prices, volume: volumeText, tone: close >= open ? 'up' : 'down' };
+}
+
+/** The big answer. `steps` is empty when there is no breakout to wait for, and `keyPrice` null when no price decides. */
 export function describeVerdict({ reading, horizon, patterns, leadIndex }) {
   const period = `Next ${horizon.candles} candles, about ${formatDuration(horizon.seconds)}`;
+  const withoutLead = { period, steps: [], keyPrice: null };
   if (reading.phase === 'none') {
-    return { period, word: 'No pattern', action: 'Nothing to wait for yet.', reason: 'None of the 11 patterns is on this chart now.' };
+    return { ...withoutLead, word: 'No pattern', action: 'Nothing to wait for yet.', reason: 'None of the 11 patterns is on this chart now.' };
   }
   if (reading.hasConflict) {
-    return { period, word: 'Not clear', action: 'Wait.', reason: 'Open patterns point both ways.' };
+    return { ...withoutLead, word: 'Not clear', action: 'Wait.', reason: 'Open patterns point both ways.' };
   }
   const lead = patterns[leadIndex];
   const word = reading.direction === 0 ? 'Not clear' : DIRECTION_WORDS[reading.direction];
-  return { period, word, ...describePhase(lead) };
+  return { period, word, steps: describeSteps(lead), keyPrice: describeKeyPrice(lead), ...describePhase(lead) };
+}
+
+/** How far a pattern has come on its way from forming to confirmed. */
+function describeSteps({ phase, candlesHeld }) {
+  if (phase === 'trend') return [];
+  const lastPhase = phase === 'late' ? 'late' : 'confirmed';
+  const phases = ['forming', 'waiting', 'confirming', lastPhase];
+  const current = phases.indexOf(phase);
+  return phases.map((step, position) => {
+    const isCurrent = position === current;
+    const count = isCurrent && step === 'confirming' ? ` ${candlesHeld} of ${CONFIRM_CANDLES}` : '';
+    return { label: PHASE_WORDS[step] + count, isReached: position <= current, isCurrent };
+  });
+}
+
+/** The one price that decides what happens next. */
+function describeKeyPrice({ phase, direction, linePrice, stop }) {
+  if (direction === 0) return null;
+  const side = direction > 0 ? 'above' : 'below';
+  const wrongSide = direction > 0 ? 'below' : 'above';
+  if (phase === 'forming' || phase === 'waiting') return { label: `Needs a close ${side}`, value: formatPrice(linePrice) };
+  if (phase === 'confirming') return { label: `Has to stay ${side}`, value: formatPrice(linePrice) };
+  if (stop !== null) return { label: `Wrong if it goes ${wrongSide}`, value: formatPrice(stop) };
+  return null;
 }
 
 /** What a pattern's phase means for someone watching it. */
 export function describePhase(pattern) {
-  const { name, phase, candlesHeld } = pattern;
+  const { name, phase, direction, candlesHeld } = pattern;
   const closesLeft = CONFIRM_CANDLES - candlesHeld;
+  const eitherWay = direction === 0 ? ' It can break either way.' : '';
   switch (phase) {
     case 'forming':
-      return { action: 'Wait. No breakout yet.', reason: `${name} is taking shape. ${breakoutCondition(pattern)}` };
+      return { action: 'Wait. No breakout yet.', reason: `${name} is taking shape.${eitherWay}` };
     case 'waiting':
-      return { action: 'Almost there, but wait.', reason: `${name} is close to its line. ${breakoutCondition(pattern)}` };
+      return { action: 'Almost there, but wait.', reason: `${name} is close to its line.${eitherWay}` };
     case 'confirming':
       return {
         action: `Broke out. Wait for ${plural(closesLeft, 'more close')}.`,
@@ -50,11 +112,6 @@ export function describePhase(pattern) {
     case 'trend':
       return { action: 'Trend only.', reason: `${name} shows a trend. It has no breakout to wait for.` };
   }
-}
-
-function breakoutCondition({ direction, linePrice }) {
-  if (direction === 0) return 'It can break either way.';
-  return `It needs a close ${direction > 0 ? 'above' : 'below'} ${formatPrice(linePrice)}.`;
 }
 
 /** The prices and countdowns that matter in the current phase, as [label, value] rows. */
@@ -96,7 +153,7 @@ const GRADE_SENTENCES = {
 
 /** How this kind of call did in the past: bars to compare, and the sentences under them. */
 export function describeEvidence(pattern, { tested, timeframe }, marketName) {
-  const { record, breakoutShares } = pattern;
+  const { record, breakoutShares, range } = pattern;
   if (!tested) {
     return { title: 'Not tested', bars: [], notes: [`Prices for ${CANDLE_NAMES[timeframe]} candles go back only 60 days, too short to measure.`] };
   }
@@ -114,7 +171,8 @@ export function describeEvidence(pattern, { tested, timeframe }, marketName) {
     { label: 'Guessing', share: record.guessRate, tone: 'guess' },
   ];
   const notes = [`${GRADE_SENTENCES[record.grade]} ${plural(record.cases, 'past case')} on ${plural(tested.marketCount, 'market')}.`];
-  if (record.trades) notes.push(`Average trade: ${formatSigned(record.trades.averageResult)} for every 1 risked, before costs.`);
+  if (range) notes.push('The shaded part of the chart holds the middle 60% of them.');
+  if (record.trades) notes.push(`Average trade: ${formatSigned(record.trades.averageResult, (result) => result.toFixed(2))} for every 1 risked, before costs.`);
   if (tested.thisMarket) notes.push(describeOwnRecord(tested.thisMarket, marketName));
   return { title: 'How often this was right', bars, notes };
 }
@@ -123,8 +181,6 @@ function describeOwnRecord({ hitRate, guessRate, cases }, marketName) {
   const rates = `${formatPercent(hitRate)} right, guessing ${formatPercent(guessRate)}`;
   return `${marketName} alone, all confirmed patterns: ${rates} (${plural(cases, 'case')}).`;
 }
-
-const formatSigned = (value) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 
 /** The checklist. `state` is done, open (still to come), failed or unknown. */
 export function describeChecks(pattern, { picks, timeframe }) {
@@ -161,7 +217,7 @@ function checkLargerTimeframe(direction, picks, timeframe) {
   return { state: 'failed', text: `${name} points the other way` };
 }
 
-/** The reminder under the chart. */
+/** The reminder at the bottom of the page. */
 export function describeTest(tested) {
   const advice = 'Treat a call as an idea to check, not a signal to follow. This is not financial advice.';
   if (!tested) return advice;

@@ -13,6 +13,13 @@ export function element(tag, properties = {}, ...children) {
   return node;
 }
 
+/** Replaces what a container holds. New buttons would lose the keyboard focus, so it goes to the one in the same place. */
+export function replaceKeepingFocus(container, children) {
+  const focusedPosition = [...container.children].findIndex((child) => child.contains(document.activeElement));
+  container.replaceChildren(...children);
+  container.children[focusedPosition]?.querySelector('button')?.focus();
+}
+
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /** Creates a drawing from SVG path strings. It is decoration only, so screen readers skip it. */

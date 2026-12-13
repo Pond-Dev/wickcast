@@ -14,7 +14,6 @@
     "calibrate": "node scripts/calibrate.ts"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "^5.3.1",
     "lightweight-charts": "^5.4.0"
   },
   "devDependencies": {
