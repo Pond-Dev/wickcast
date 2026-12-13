@@ -4,11 +4,11 @@ Finds 11 classic chart patterns on gold and Bitcoin, says which way price may go
 
 It runs on your own computer, for one person. It never places orders.
 
-![Wickcast showing a cup and handle on the 1-hour Bitcoin chart](docs/screenshot.png)
+![Wickcast showing a symmetrical triangle on the 1-hour Bitcoin chart](docs/screenshot.png)
 
 ## What testing says
 
-On 64 markets and about 1.66 million candles (5 minutes to 1 week), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
+On 64 markets and about 1.5 million candles (5 minutes to 4 hours), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
 
 Treat a call as an idea to check, not a signal to follow. This is not financial advice.
 
@@ -27,8 +27,8 @@ Then open http://localhost:4173.
 
 The page is in Thai. The patterns keep their English names, so they can be looked up.
 
-- **Six timeframes**: 5 and 15 minutes, 1 and 4 hours, 1 day and 1 week, each with its own call.
-- **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
+- **Four timeframes**: 5 minutes, 15 minutes, 1 hour and 4 hours, each with its own call.
+- **Auto** compares the 1-hour and 4-hour charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
 - **The answer**: whether a pattern's entry is open right now. It turns green for up or red for down only while it is, and shows the price, the target and the stop. Everything else stays grey.
 - **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), entry open, or entry missed.
 - **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
