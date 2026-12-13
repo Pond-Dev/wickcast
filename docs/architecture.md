@@ -1,6 +1,6 @@
 # Wickcast architecture
 
-Wickcast answers one question about gold and Bitcoin: **which way do the chart patterns point, and how often was that kind of call right before?**
+Wickcast answers one question about gold and Bitcoin: **is the entry of a chart pattern open right now, and how often was that kind of call right before?**
 
 It runs on one computer, for one person, and never places orders.
 
@@ -58,7 +58,7 @@ Each rule is written once, for one direction. The opposite pattern is found by r
 These matter more than the folder names. A test guards each of the first five.
 
 1. **No peeking.** An answer at candle *n* uses candles up to *n* and nothing later.
-2. **Closed candles decide.** The candle still forming is drawn and can show that price is past a line. It never changes a pattern's state.
+2. **Closed candles decide.** The candle still forming is drawn, can show that price is past a line, and can take an open entry away. It never opens one.
 3. **Every call comes with its record**, or with a plain statement that it was never tested.
 4. **Records match the rules that made them.** `stats.json` stores the fingerprint of the engine. Change the engine without running `npm run calibrate` and the tests fail.
 5. **"Better than guessing" has to hold twice:** clearly on the older 70% of history, and again on the newer 30%.

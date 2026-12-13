@@ -29,13 +29,13 @@ The page is in Thai. Each pattern also shows its English name, so it can be look
 
 - **Six timeframes**: 5 and 15 minutes, 1 and 4 hours, 1 day and 1 week, each with its own call.
 - **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
-- **The answer**: up, down or not clear for the next 10 candles.
-- **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), confirmed, or too late to enter.
+- **The answer**: whether a pattern's entry is open right now. It turns green for up or red for down only while it is, and shows the price, the target and the stop. Everything else stays grey.
+- **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), entry open, or entry missed.
 - **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
 - **The record** of that same call in the past, next to what guessing scores.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
 - **The 11 patterns** in the bar on the left. The blue ones are on the chart now, and a click shows one.
-- **Alerts** in the browser when a pattern on either market becomes waiting or confirmed, on the timeframes that Auto compares. The page has to stay open.
+- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens, on the timeframes that Auto compares. The page has to stay open.
 
 ## How a call is made
 
@@ -45,6 +45,8 @@ The page is in Thai. Each pattern also shows its English name, so it can be look
 4. Set the target from the pattern's height and the stop at the last swing.
 
 Every step uses only candles that had closed at that moment. A test replays random charts and fails if a later candle ever changes an earlier answer.
+
+The live price can only take an entry away: it counts as missed once price is halfway to the target, or has touched the target or the stop.
 
 The patterns follow [11 chart patterns you should know](https://www.forex.com/en/learn-trading/11-chart-patterns-you-should-know/). The exact thresholds are this project's own.
 
