@@ -105,6 +105,8 @@ export function createPriceChart(container, onCandle) {
     const wantedCandles = Math.max(MIN_CANDLES_IN_VIEW, patternLength * VIEW_PER_PATTERN);
     const mostCandles = Math.min(end, container.clientWidth / MIN_CANDLE_WIDTH);
     chart.timeScale().setVisibleLogicalRange({ from: end - Math.min(wantedCandles, mostCandles), to: end });
+    // Dragging the price axis turns this off, and the old prices would flatten the candles of the new view.
+    series.priceScale().applyOptions({ autoScale: true });
   }
 
   return { show };
