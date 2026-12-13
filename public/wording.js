@@ -1,5 +1,5 @@
 /** Every sentence on the page that depends on the answer, in Thai. No drawing here, so all of it can be tested. */
-import { CHART_NAMES, countOf, formatCount, formatDuration, formatPercent, formatPrice, formatSigned, formatVolume } from './format.js';
+import { CHART_NAMES, countOf, formatCount, formatDuration, formatMoment, formatPercent, formatPrice, formatSigned, formatVolume } from './format.js';
 
 const CONFIRM_CANDLES = 2;
 
@@ -19,6 +19,7 @@ const NO_ENTRY = 'ไม่มีจุดเข้า';
 const ENTRY_AHEAD = 'ยังไม่ถึงจุดเข้า';
 export const ENTRY_OPEN = 'ถึงจุดเข้าแล้ว';
 const ENTRY_MISSED = 'เลยจุดเข้าแล้ว';
+const NOT_TESTED = 'ยังไม่มีผลทดสอบ';
 
 /** Patterns keep their English names, the ones that articles and videos about them use. */
 export const patternTitle = (name) => `${name} pattern`;
@@ -78,28 +79,13 @@ export function describeCandle({ open, high, low, close, volume }, previous) {
   return { prices, volume: volumeText, tone: close >= open ? 'up' : 'down' };
 }
 
-/**
- * Whether this is the moment to enter, and at what prices. `outlook` is null when no direction is clear.
- * `prices` and `steps` are empty when there is nothing to wait for.
- */
-export function describeVerdict({ reading, horizon, price, patterns, leadIndex }) {
+/** Whether this is the moment to enter, and what to wait for until then. */
+export function describeVerdict({ reading, patterns, leadIndex }) {
   const tone = entryTone(reading);
-  const withoutLead = { tone, outlook: null, prices: [], steps: [] };
-  if (reading.phase === 'none') {
-    return { ...withoutLead, word: NO_ENTRY, action: 'ยังไม่มีอะไรให้รอ', reason: 'ตอนนี้กราฟนี้ไม่มี pattern ไหนเลยใน 11 แบบ' };
-  }
-  if (reading.hasConflict) {
-    return { ...withoutLead, word: ENTRY_AHEAD, action: 'รอก่อน', reason: 'pattern ที่เจอชี้ไปคนละทาง' };
-  }
+  if (reading.phase === 'none') return { tone, word: NO_ENTRY, advice: 'ไม่มี pattern ในกราฟนี้' };
+  if (reading.hasConflict) return { tone, word: ENTRY_AHEAD, advice: 'รอก่อน pattern ที่เจอชี้ไปคนละทาง' };
   const lead = patterns[leadIndex];
-  return {
-    tone,
-    word: describeEntry(lead),
-    outlook: describeOutlook(lead.direction, horizon),
-    prices: describeEntryPrices(lead, price),
-    steps: describeSteps(lead),
-    ...describePhase(lead),
-  };
+  return { tone, word: describeEntry(lead), advice: describeAdvice(lead) };
 }
 
 /** The answer to "is this the moment to enter?". */
@@ -110,103 +96,58 @@ function describeEntry({ phase, direction }) {
   return ENTRY_AHEAD;
 }
 
-function describeOutlook(direction, { candles, seconds }) {
-  if (direction === 0) return null;
-  return `Pattern ชี้${DIRECTION_WORDS[direction]}ใน ${candles} แท่งถัดไป (ประมาณ ${formatDuration(seconds)})`;
-}
-
-/** How far a pattern has come on its way from forming to confirmed. */
-function describeSteps({ phase, candlesHeld }) {
-  if (phase === 'trend') return [];
-  const lastPhase = phase === 'late' ? 'late' : 'confirmed';
-  const phases = ['forming', 'waiting', 'confirming', lastPhase];
-  const current = phases.indexOf(phase);
-  return phases.map((step, position) => {
-    const isCurrent = position === current;
-    const count = isCurrent && step === 'confirming' ? ` ${candlesHeld} จาก ${CONFIRM_CANDLES}` : '';
-    return { label: PHASE_WORDS[step] + count, isReached: position <= current, isCurrent };
-  });
-}
-
-/** The price to wait for, or everything an open entry needs. */
-function describeEntryPrices({ phase, direction, linePrice, target, stop }, price) {
-  if (direction === 0) return [];
-  const side = direction > 0 ? 'เหนือ' : 'ใต้';
+function describeAdvice(pattern) {
+  const { phase, direction, candlesHeld } = pattern;
   switch (phase) {
     case 'forming':
     case 'waiting':
-      return [{ label: `${breakoutName(direction)} ต้องปิด${side}`, value: formatPrice(linePrice) }];
+      return direction === 0 ? 'รอแท่งปิดเลยเส้น Breakout ▲ หรือ ▼' : `รอแท่ง${closePastLine(pattern)}`;
     case 'confirming':
-      return [{ label: `${breakoutName(direction)} ต้องอยู่${side}`, value: formatPrice(linePrice) }];
+      return `ทะลุแล้ว รอ${closePastLine(pattern)} อีก ${countOf(CONFIRM_CANDLES - candlesHeld, 'แท่ง')}`;
     case 'confirmed':
-      return [
-        { label: 'ราคาตอนนี้', value: formatPrice(price) },
-        { label: TARGET, value: formatPrice(target) },
-        { label: STOP_LOSS, value: formatPrice(stop) },
-      ];
-    default:
-      return [];
-  }
-}
-
-/** What a pattern's phase means for someone watching it. */
-export function describePhase(pattern) {
-  const { phase, direction, candlesHeld, record } = pattern;
-  const title = patternTitle(pattern.name);
-  const closesLeft = CONFIRM_CANDLES - candlesHeld;
-  const pastResult = record ? ` สัญญาณแบบนี้${GRADE_SENTENCES[record.grade]}` : '';
-  const eitherWay = direction === 0 ? ' อาจทะลุขึ้นหรือลงก็ได้' : '';
-  switch (phase) {
-    case 'forming':
-      return { action: 'รอก่อน ยังไม่ทะลุ', reason: `${title} กำลังก่อตัว${eitherWay}` };
-    case 'waiting':
-      return { action: 'ใกล้แล้ว แต่ยังต้องรอ', reason: `ราคาใกล้ถึงเส้นของ ${title} แล้ว${eitherWay}` };
-    case 'confirming':
-      return {
-        action: `ทะลุแล้ว รออีก ${countOf(closesLeft, 'แท่ง')}`,
-        reason: `ราคาต้องปิดเลยเส้นของ ${title} ให้ครบก่อน`,
-      };
-    case 'confirmed':
-      return {
-        action: 'ยืนยันแล้ว',
-        // "Enter now" must not hide how little such a call was worth in the past.
-        reason: `ราคาทะลุเส้นของ ${title} และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน${pastResult}`,
-      };
+      return `ยืนยันครบ ${CONFIRM_CANDLES} แท่งแล้ว`;
     case 'late':
-      return { action: 'ไม่ทันแล้ว รอ pattern ใหม่', reason: `${title} ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชน ${STOP_LOSS} ไปแล้ว` };
+      return 'ไม่ทันแล้ว รอ pattern ใหม่';
     case 'trend':
-      return { action: 'บอกแค่แนวโน้ม', reason: `${title} ไม่มี Breakout ให้รอ` };
+      return 'เป็นแค่แนวโน้ม ไม่มี Breakout ให้รอ';
   }
 }
 
-/** The prices and countdowns that matter in the current phase, as [label, value] rows. */
-export function describeLevels(pattern, { price, market }, now) {
-  const { direction, phase, linePrice, breakUpPrice, breakDownPrice, breakoutIndex, candlesLeft, target, stop, reward } = pattern;
+const closePastLine = ({ direction, linePrice }) => `ปิด${direction > 0 ? 'เหนือ' : 'ใต้'} ${formatPrice(linePrice)}`;
+
+/** How fresh the price is, or when trading starts again. */
+export function describeMarketStatus({ priceTime, market }) {
+  if (market.isOpen) return `ราคาเมื่อ ${formatMoment(priceTime)}`;
+  return market.opensAt === null ? 'ตลาดปิด' : `ตลาดปิด เปิดอีกที ${formatMoment(market.opensAt)}`;
+}
+
+/** What an entry needs: the prices, the next moment anything can change, and how often such a call was right. */
+export function describeLevels(pattern, { market }, now) {
+  const { direction, linePrice, breakUpPrice, breakDownPrice, breakoutIndex, target, stop, record } = pattern;
   const rows = [];
-  const hasBrokenOut = breakoutIndex !== null;
-  if (hasBrokenOut) {
+  if (breakoutIndex !== null) {
     rows.push([breakoutName(direction), formatPrice(linePrice)]);
-  } else if (phase !== 'trend') {
-    if (breakUpPrice !== null && direction >= 0) {
-      rows.push([breakoutName(1), withDistance(breakUpPrice, price, price > breakUpPrice)]);
-    }
-    if (breakDownPrice !== null && direction <= 0) {
-      rows.push([breakoutName(-1), withDistance(breakDownPrice, price, price < breakDownPrice)]);
-    }
-    rows.push(['หมดอายุในอีก', countOf(candlesLeft, 'แท่ง')]);
-  }
-  if (market.candleCloses !== null && market.candleCloses > now) {
-    rows.push(['แท่งถัดไปปิดในอีก', formatDuration(market.candleCloses - now)]);
+  } else {
+    if (breakUpPrice !== null && direction >= 0) rows.push([breakoutName(1), formatPrice(breakUpPrice)]);
+    if (breakDownPrice !== null && direction <= 0) rows.push([breakoutName(-1), formatPrice(breakDownPrice)]);
   }
   if (target !== null) rows.push([TARGET, formatPrice(target)]);
   if (stop !== null) rows.push([STOP_LOSS, formatPrice(stop)]);
-  if (reward !== null) rows.push(['กำไรต่อความเสี่ยง 1 ส่วน', reward.toFixed(1)]);
+  if (market.candleCloses !== null && market.candleCloses > now) {
+    rows.push(['แท่งถัดไปปิดในอีก', formatDuration(market.candleCloses - now)]);
+  }
+  if (direction !== 0) {
+    rows.push(['เคยถูก', record ? `${formatPercent(record.hitRate)} (เดา ${formatPercent(record.guessRate)})` : NOT_TESTED]);
+  }
   return rows;
 }
 
-function withDistance(level, price, isPast) {
-  const distance = formatPercent(Math.abs(level - price) / price, 1);
-  return `${formatPrice(level)} (${isPast ? 'เลยมา' : 'อีก'} ${distance})`;
+/** Useful to know, but not needed to find an entry. */
+export function describeExtraLevels({ phase, candlesLeft, reward }) {
+  const rows = [];
+  if (candlesLeft !== null && phase !== 'trend') rows.push(['หมดอายุในอีก', countOf(candlesLeft, 'แท่ง')]);
+  if (reward !== null) rows.push(['กำไรต่อความเสี่ยง 1 ส่วน', reward.toFixed(1)]);
+  return rows;
 }
 
 /** Less than this is one mood of the market, not a fair sample of them. */
@@ -229,7 +170,7 @@ export function describeEvidence(pattern, { tested }, marketName) {
     ];
     return { title: 'ที่ผ่านมาทะลุไปทางไหน', bars, notes: [`วัดจาก ${countOf(tested.marketCount, 'ตลาด')}`] };
   }
-  if (!record) return { title: 'ยังไม่มีผลทดสอบ', bars: [], notes: ['สัญญาณแบบนี้ไม่เคยเกิดตอนทดสอบย้อนหลัง'] };
+  if (!record) return { title: NOT_TESTED, bars: [], notes: ['สัญญาณแบบนี้ไม่เคยเกิดตอนทดสอบย้อนหลัง'] };
 
   const bars = [
     { label: 'สัญญาณนี้', share: record.hitRate, tone: 'call' },

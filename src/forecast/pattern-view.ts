@@ -22,8 +22,6 @@ export interface PatternView extends TradePlan {
   phase: Phase;
   breakUpPrice: number | null;
   breakDownPrice: number | null;
-  /** The live price is already past the line, but its candle has not closed. */
-  isCrossing: boolean;
   breakoutIndex: number | null;
   /** Closes beyond the line since the breakout candle. */
   candlesHeld: number;
@@ -69,8 +67,6 @@ export function describePattern({ timeframe, series, chart }: Analysis, active: 
   const priceOnLine = (line: Line | null) => (hasBrokenOut || line === null ? null : priceAt(line, lastIndex + 1));
   const breakUpPrice = priceOnLine(setup.breakUp);
   const breakDownPrice = priceOnLine(setup.breakDown);
-  const isAbove = breakUpPrice !== null && price > breakUpPrice;
-  const isBelow = breakDownPrice !== null && price < breakDownPrice;
   return {
     ...planTrade(tracked, price, lastIndex + 1),
     // Built from times, because every new candle shifts the positions.
@@ -81,7 +77,6 @@ export function describePattern({ timeframe, series, chart }: Analysis, active: 
     phase,
     breakUpPrice,
     breakDownPrice,
-    isCrossing: isAbove || isBelow,
     breakoutIndex: hasBrokenOut ? breakoutIndex - firstShownIndex : null,
     candlesHeld: hasBrokenOut ? Math.min(CONFIRM_CANDLES, lastIndex - breakoutIndex) : 0,
     candlesLeft: hasBrokenOut ? null : Math.max(0, setup.expiryIndex - lastIndex),

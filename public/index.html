@@ -36,21 +36,26 @@
   </main>
 
   <aside>
-    <section class="watchlist">
-      <h2>รายการจับตา</h2>
-      <p class="columns" aria-hidden="true"><span>ตลาด</span><span>ล่าสุด</span><span>วันนี้</span><span>อัตโนมัติ</span></p>
+    <section class="watchlist" aria-label="ตลาด">
       <ul id="watchlist"></ul>
+      <p id="market-status" class="answer note"></p>
     </section>
     <div class="answer">
-      <section class="quote">
-        <h2 id="market-name"></h2>
-        <p id="market-source" class="note"></p>
-        <p><strong id="price"></strong> <span id="change"></span></p>
-        <p id="market-status" class="note"></p>
-      </section>
       <section id="verdict" class="verdict" aria-label="คำตอบ"></section>
-      <section id="pattern-list" hidden></section>
-      <div id="details"></div>
+      <div id="pattern">
+        <section aria-label="Pattern ในกราฟนี้">
+          <ul id="pattern-list"></ul>
+          <dl id="levels"></dl>
+        </section>
+        <button type="button" id="open-details" popovertarget="details">ดูรายละเอียด pattern นี้</button>
+        <div id="details" popover role="dialog" aria-labelledby="details-title">
+          <div class="popup-top">
+            <h2 id="details-title"></h2>
+            <button type="button" popovertarget="details" popovertargetaction="hide" aria-label="ปิด">×</button>
+          </div>
+          <div id="details-content"></div>
+        </div>
+      </div>
     </div>
   </aside>
 </body>

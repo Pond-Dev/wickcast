@@ -58,13 +58,12 @@ test('the first close past the line starts the confirmation', async () => {
   assert.equal(answer.patterns[answer.leadIndex!].candlesHeld, 0);
 });
 
-test('an open candle past the line is reported but changes nothing', async () => {
+test('an open candle past the line changes nothing', async () => {
   const before = doubleTop[breakoutIndex - 2];
   const fallingCandle: Candle = { ...before, open: before.close, low: 80, close: 81 };
   const calm = await forecast('4h', doubleTopOn4h(breakoutIndex - 1), NOW);
   const falling = await forecast('4h', doubleTopOn4h(breakoutIndex - 1, fallingCandle), NOW);
-  assert.equal(calm.patterns[calm.leadIndex!].isCrossing, false);
-  assert.equal(falling.patterns[falling.leadIndex!].isCrossing, true);
+  assert.ok(falling.price < falling.patterns[falling.leadIndex!].linePrice!, 'the live price is past the line');
   assert.deepEqual(falling.reading, calm.reading);
 });
 

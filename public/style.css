@@ -19,7 +19,6 @@
   --down-volume: #f7a9a7;
   --unclear: #787b86;
   --unclear-tint: #f0f3fa;
-  --step-ahead: #00000018;
   --gold: #c98a00;
   --bitcoin: #e07b0c;
   --side: 16px;
@@ -89,50 +88,47 @@ footer { padding: 9px var(--side); border-top: 1px solid var(--line); color: var
 aside { grid-area: panel; position: relative; overflow-y: auto; scrollbar-width: thin; }
 aside section { padding: 12px var(--side); border-bottom: 1px solid var(--line); }
 
-/* A table: the headings and all rows share the columns of the section, so the widest value sets the width. */
-aside .watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px) 1fr auto auto auto; gap: 0 10px; padding: 12px 0 4px; }
-.watchlist > *, .watchlist li, .market { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
-.watchlist h2 { display: block; padding: 0 var(--side) 8px; }
-.columns, .market { padding: 0 var(--side); text-align: right; }
-.columns { color: var(--soft); font-size: 12px; }
-.columns :first-child { grid-column: 1 / 3; text-align: left; }
-.market { width: 100%; height: 36px; border-radius: 0; white-space: nowrap; }
+/* A table: all rows share the columns of the list, so the widest value sets the width. */
+aside .watchlist { padding: 4px 0 8px; }
+#watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px) 1fr auto auto auto; gap: 0 10px; }
+#watchlist li, .market { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+#market-status { padding: 4px var(--side) 0; }
+.market { width: 100%; height: 36px; padding: 0 var(--side); border-radius: 0; text-align: right; white-space: nowrap; }
 .market strong { font-weight: 400; text-align: left; }
 .market[aria-pressed='true'], .open-pattern[aria-pressed='true'] { background: var(--pattern-tint); }
 .no-numbers { grid-column: 3 / -1; color: var(--soft); }
 .coin { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); color: var(--paper); font-size: 11px; font-weight: 700; }
 .coin.bitcoin { background: var(--bitcoin); }
 
-.quote h2 { font-size: 16px; }
-#price { margin-right: 6px; font-size: 28px; line-height: 1.3; }
-
-.verdict, .steps li, .bar, button { transition: background-color 0.25s, border-color 0.25s, color 0.25s, width 0.25s; }
-.verdict { display: grid; gap: 2px; background: var(--unclear-tint); color: var(--ink); }
-.verdict-word { font-size: 30px; line-height: 1.5; }
-.entry-prices { display: flex; gap: 24px; margin-top: 6px; }
-.entry-prices div { display: block; }
-.entry-prices dt { color: inherit; font-size: 13px; }
-.entry-prices dd { font-size: 20px; font-weight: 700; line-height: 1.2; text-align: left; }
-.advice { margin-top: 8px; }
-
-.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; font-size: 12px; line-height: 18px; text-wrap: balance; }
-.steps li { padding-top: 5px; border-top: 5px solid var(--step-ahead); }
-.steps .reached { border-color: var(--unclear); }
-.steps [aria-current] { font-weight: 700; }
+.verdict, .bar, button { transition: background-color 0.25s, border-color 0.25s, color 0.25s, width 0.25s; }
+.verdict { background: var(--unclear-tint); color: var(--ink); font-size: 16px; }
+.verdict h2 { font-size: 30px; line-height: 1.5; }
 
 /* An entry that is open right now. No other answer is filled with green or red. */
 .entry-up, .entry-down { color: var(--paper); }
 .entry-up { background: var(--up-text); }
 .entry-down { background: var(--down-text); }
-.entry-up .reached, .entry-down .reached { border-color: currentColor; }
 :is(.timeframes, .market, .open-pattern) :is(.entry-up, .entry-down) { padding: 1px 6px; border-radius: 4px; color: var(--paper); }
 
 /* The rows reach both edges of the panel, like those of the watchlist. */
 .open-pattern { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 2 * var(--side)); height: 36px; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side); border-radius: 0; white-space: nowrap; }
 
+#levels { margin-top: 8px; }
+#levels dd { font-weight: 700; }
+#open-details { display: block; width: calc(100% - 2 * var(--side)); height: 36px; margin: 12px var(--side); border: 1px solid var(--line); }
+
+/* Floats over the page. A click outside it or Esc closes it. */
+#details { width: min(460px, 100vw - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: 8px; box-shadow: 0 12px 40px #00000040; color: var(--ink); }
+#details::backdrop { background: #00000026; }
+.popup-top { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0 var(--side); background: var(--paper); }
+.popup-top button { width: 36px; height: 36px; font-size: 22px; line-height: 1; }
+#details-title { font-size: 18px; }
 #details section { display: grid; gap: 6px; }
+.sketch { width: 100%; margin: 4px 0; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.sketch .line { stroke: var(--pattern); }
+.sketch .up { stroke: var(--up); stroke-dasharray: 4 3; }
+.sketch .down { stroke: var(--down); stroke-dasharray: 4 3; }
 #details section:last-child { border-bottom: 0; }
-.crossing { font-weight: 700; }
 dl { display: grid; gap: 4px; }
 dl div { display: flex; justify-content: space-between; gap: 12px; }
 dt { color: var(--soft); }
@@ -164,11 +160,11 @@ dd { margin: 0; text-align: right; white-space: nowrap; }
   #alerts { border-radius: 22px; }
   aside { display: contents; }
   .watchlist { grid-area: watchlist; }
-  .market, .open-pattern { height: 44px; }
+  .market, .open-pattern, #open-details { height: 44px; }
   aside .answer { grid-area: answer; }
   .watchlist, aside .answer { background: var(--paper); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .answer, .verdict, .steps li, .bar, button { transition: none; }
+  .answer, .verdict, .bar, button { transition: none; }
 }

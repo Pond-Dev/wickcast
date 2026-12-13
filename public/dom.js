@@ -49,15 +49,16 @@ function updateAttributes(current, wanted) {
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
-/** Creates a drawing from SVG path strings. It is decoration only, so screen readers skip it. */
-export function drawing(viewBox, className, ...paths) {
+/** Creates a drawing from SVG paths, each with its own class. It is decoration only, so screen readers skip it. */
+export function drawing(viewBox, className, ...strokes) {
   const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
   svg.setAttribute('viewBox', viewBox);
   svg.setAttribute('class', className);
   svg.setAttribute('aria-hidden', 'true');
-  for (const path of paths) {
+  for (const { path, className: strokeClass = '' } of strokes) {
     const node = document.createElementNS(SVG_NAMESPACE, 'path');
     node.setAttribute('d', path);
+    node.setAttribute('class', strokeClass);
     svg.append(node);
   }
   return svg;

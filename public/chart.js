@@ -61,7 +61,7 @@ export function createPriceChart(container, onCandle) {
     );
     shownCandles = answer.candles;
     reportCandle();
-    overlay.show(pattern, { lastIndex: answer.candles.length - 1, horizon: answer.horizon.candles });
+    overlay.show(pattern, { lastIndex: answer.candles.length - 1, horizon: answer.horizonCandles });
 
     levelLines.forEach((line) => series.removePriceLine(line));
     levelLines = (pattern ? levelsOf(pattern) : []).map((level) => series.createPriceLine(level));

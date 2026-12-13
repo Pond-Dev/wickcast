@@ -5,7 +5,7 @@ import { trackPatterns } from '../engine/follow.ts';
 import { averageTrueRange } from '../engine/indicators.ts';
 import { readChart, readWithOpenCandle, type Reading } from '../engine/reading.ts';
 import { HORIZON_CANDLES } from '../engine/samples.ts';
-import type { Candle, Chart } from '../engine/types.ts';
+import type { Chart } from '../engine/types.ts';
 import { describePattern } from './pattern-view.ts';
 import { pickTimeframe } from './pick-timeframe.ts';
 import { testOf } from './records.ts';
@@ -15,7 +15,6 @@ const ANALYSED_CANDLES = 1500;
 const SHOWN_CANDLES = 260;
 /** Empty room on the right of the chart, for the range of outcomes. */
 const FUTURE_CANDLES = 16;
-const CANDLES_FOR_TYPICAL_SPACING = 200;
 
 export type PriceLoader = (candleSize: CandleSize) => Promise<Series>;
 
@@ -46,7 +45,7 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
     previousClose,
     priceTime: series.priceTime,
     market: describeMarket(series, now),
-    horizon: { candles: HORIZON_CANDLES, seconds: typicalHorizonSeconds(chart.candles) },
+    horizonCandles: HORIZON_CANDLES,
     candles: candles.slice(firstShownIndex),
     futureTimes: futureTimes(series),
     reading: { direction: reading.direction, phase: reading.phase, hasConflict: reading.hasConflict },
@@ -98,14 +97,6 @@ function describeMarket({ session, timeframe, liveCandleCloses }: Series, now: n
     /** When the next candle closes, which is when a pattern can change. Null when it cannot be told. */
     candleCloses: liveCandleCloses ?? firstCandleCloses,
   };
-}
-
-/** How long the next 10 candles usually take, nights and weekends included. */
-function typicalHorizonSeconds(candles: Candle[]): number {
-  const recent = candles.slice(-CANDLES_FOR_TYPICAL_SPACING);
-  const durations = recent.slice(HORIZON_CANDLES).map((candle, i) => candle.time - recent[i].time);
-  durations.sort((first, second) => first - second);
-  return durations[Math.floor(durations.length / 2)];
 }
 
 /** Opening times of the next candles, made by repeating the market's last week. */

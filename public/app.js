@@ -1,12 +1,12 @@
 import { alertAboutChanges, areAlertsOn, toggleAlerts } from './alerts.js';
 import { createPriceChart } from './chart.js';
-import { renderDetails } from './details.js';
-import { MARKET_NAMES, MARKET_SOURCES, TIMEFRAME_LABELS, formatMoment, formatPrice } from './format.js';
+import { renderDetails, renderLevels } from './details.js';
+import { MARKET_NAMES, TIMEFRAME_LABELS, formatPrice } from './format.js';
 import { renderCandleValues } from './legend.js';
 import { renderPatternList } from './pattern-list.js';
 import { renderVerdict } from './verdict.js';
 import { renderWatchlist } from './watchlist.js';
-import { PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict, patternTitle } from './wording.js';
+import { PHASE_WORDS, describeMarketStatus, describePick, describeTest, describeVerdict, patternTitle } from './wording.js';
 
 const REFRESH_MS = 60_000;
 
@@ -19,14 +19,13 @@ const page = {
   patternName: document.getElementById('pattern-name'),
   testNote: document.getElementById('test-note'),
   watchlist: document.getElementById('watchlist'),
-  marketName: document.getElementById('market-name'),
-  marketSource: document.getElementById('market-source'),
-  price: document.getElementById('price'),
-  change: document.getElementById('change'),
   marketStatus: document.getElementById('market-status'),
   verdict: document.getElementById('verdict'),
+  pattern: document.getElementById('pattern'),
   patternList: document.getElementById('pattern-list'),
-  details: document.getElementById('details'),
+  levels: document.getElementById('levels'),
+  detailsTitle: document.getElementById('details-title'),
+  details: document.getElementById('details-content'),
   timeframeButtons: [...document.querySelectorAll('[data-timeframe]')],
 };
 
@@ -134,10 +133,15 @@ function render() {
 
   renderTimeframes();
   renderChart(answer, pattern, marketName);
-  renderQuote(answer);
+  page.marketStatus.textContent = describeMarketStatus(answer);
   renderVerdict(page.verdict, answer);
-  renderPatternList(page.patternList, answer, pattern, choosePattern);
-  renderDetails(page.details, { answer, pattern, marketName, now: Date.now() / 1000 });
+  page.pattern.hidden = pattern === null;
+  if (pattern) {
+    renderPatternList(page.patternList, answer, pattern, choosePattern);
+    renderLevels(page.levels, pattern, answer, Date.now() / 1000);
+    page.detailsTitle.textContent = patternTitle(pattern.name);
+    renderDetails(page.details, { answer, pattern, market });
+  }
   page.testNote.textContent = describeTest(answer.tested);
   document.title = `${marketName} ${formatPrice(answer.price)}: ${describeVerdict(answer).word} | Wickcast`;
 }
@@ -145,22 +149,6 @@ function render() {
 function choosePattern(pattern) {
   state.chosenPatternId = pattern.id;
   render();
-}
-
-function renderQuote({ price, previousClose, priceTime, market }) {
-  page.marketName.textContent = MARKET_NAMES[state.market];
-  page.marketSource.textContent = MARKET_SOURCES[state.market];
-  page.price.textContent = formatPrice(price);
-  if (previousClose === null) {
-    page.change.textContent = '';
-  } else {
-    const { amount, percent, tone } = describeChange(price, previousClose);
-    page.change.textContent = `${amount} (${percent}) วันนี้`;
-    page.change.className = tone;
-  }
-  const status = market.isOpen ? 'ตลาดเปิดอยู่' : 'ตลาดปิด';
-  const opening = market.opensAt === null ? '' : ` เปิดอีกที ${formatMoment(market.opensAt)}`;
-  page.marketStatus.textContent = `${status}${opening} (ราคาเมื่อ ${formatMoment(priceTime)})`;
 }
 
 function renderChart(answer, pattern, marketName) {

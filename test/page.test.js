@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { findChanges } from '../public/alerts.js';
 import { formatDuration, formatPrice, formatVolume } from '../public/format.js';
+import { PATTERN_GUIDE } from '../public/pattern-guide.js';
 import {
   describeCandle,
   describeChange,
   describeChecks,
   describeEvidence,
+  describeExtraLevels,
   describeLevels,
+  describeMarketStatus,
   describeOpenPatterns,
-  describePhase,
   describePick,
   describeTest,
   describeVerdict,
@@ -49,7 +52,6 @@ const answerWith = (pattern, reading = {}) => ({
   timeframe: '1h',
   price: 100,
   market: { candleCloses: NOW + 1500 },
-  horizon: { candles: 10, seconds: 36_000 },
   reading: { direction: pattern?.direction ?? 0, phase: pattern?.phase ?? 'none', hasConflict: false, ...reading },
   patterns: pattern ? [pattern] : [],
   leadIndex: pattern ? 0 : null,
@@ -80,68 +82,69 @@ test('only an open entry is coloured', () => {
   assert.equal(toneOf(confirmedPattern, { direction: 0, hasConflict: true }), 'unclear', 'patterns disagree');
 });
 
-test('the prices are the one to wait for, or all that an open entry needs', () => {
-  const pricesOf = (pattern) => describeVerdict(answerWith(pattern)).prices.map(({ label, value }) => `${label} ${value}`);
-  assert.deepEqual(pricesOf(waitingPattern), ['Breakout ▼ ต้องปิดใต้ 95.00']);
-  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'confirming' }), ['Breakout ▼ ต้องอยู่ใต้ 95.00']);
-  assert.deepEqual(pricesOf(confirmedPattern), ['ราคาตอนนี้ 100.00', 'Target 85.00', 'Stop loss 101.00']);
-  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'late' }), []);
-  assert.deepEqual(pricesOf({ ...waitingPattern, direction: 0 }), []);
+test('the advice names the close to wait for', () => {
+  const adviceOn = (pattern) => describeVerdict(answerWith(pattern)).advice;
+  const confirmingPattern = { ...confirmedPattern, phase: 'confirming' };
+  assert.equal(adviceOn({ ...waitingPattern, phase: 'forming' }), 'รอแท่งปิดใต้ 95.00');
+  assert.equal(adviceOn(waitingPattern), 'รอแท่งปิดใต้ 95.00');
+  assert.equal(adviceOn({ ...waitingPattern, direction: 1 }), 'รอแท่งปิดเหนือ 95.00');
+  assert.equal(adviceOn({ ...waitingPattern, direction: 0 }), 'รอแท่งปิดเลยเส้น Breakout ▲ หรือ ▼');
+  assert.equal(adviceOn({ ...confirmingPattern, candlesHeld: 0 }), 'ทะลุแล้ว รอปิดใต้ 95.00 อีก 2 แท่ง');
+  assert.equal(adviceOn({ ...confirmingPattern, candlesHeld: 1 }), 'ทะลุแล้ว รอปิดใต้ 95.00 อีก 1 แท่ง');
 });
 
-test('the direction and how long it counts for come with the answer', () => {
-  const outlookOf = (pattern) => describeVerdict(answerWith(pattern)).outlook;
-  assert.equal(outlookOf(waitingPattern), 'Pattern ชี้ลงใน 10 แท่งถัดไป (ประมาณ 10 ชั่วโมง)');
-  assert.equal(outlookOf({ ...waitingPattern, direction: 0 }), null);
-});
-
-test('an open entry says how such calls did in the past', () => {
-  const reasonWith = (changedRecord) => describeVerdict(answerWith({ ...confirmedPattern, record: changedRecord })).reason;
-  assert.match(reasonWith(record), /สัญญาณแบบนี้แม่นพอ ๆ กับการเดา$/);
-  assert.match(reasonWith({ ...record, grade: 'worse' }), /สัญญาณแบบนี้แม่นน้อยกว่าการเดา$/);
-  assert.doesNotMatch(reasonWith(null), /สัญญาณแบบนี้/);
-});
-
-test('the steps show how far a pattern has come', () => {
-  const stepsOf = (pattern) =>
-    describeVerdict(answerWith(pattern)).steps.map(({ label, isReached, isCurrent }) => `${isReached ? '+' : '-'}${label}${isCurrent ? ' now' : ''}`);
-  assert.deepEqual(stepsOf(waitingPattern), ['+กำลังก่อตัว', '+รอทะลุ now', '-รอยืนยัน', '-ถึงจุดเข้า']);
-  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'confirming', candlesHeld: 1 }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน 1 จาก 2 now', '-ถึงจุดเข้า']);
-  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'late' }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน', '+เลยจุดเข้า now']);
-  assert.deepEqual(stepsOf({ ...waitingPattern, phase: 'trend' }), [], 'a trend has no breakout to wait for');
+test('the advice says when there is nothing left to wait for', () => {
+  const adviceOn = (pattern) => describeVerdict(answerWith(pattern)).advice;
+  assert.equal(adviceOn(confirmedPattern), 'ยืนยันครบ 2 แท่งแล้ว');
+  assert.equal(adviceOn({ ...confirmedPattern, phase: 'late' }), 'ไม่ทันแล้ว รอ pattern ใหม่');
+  assert.equal(adviceOn({ ...waitingPattern, phase: 'trend', linePrice: null }), 'เป็นแค่แนวโน้ม ไม่มี Breakout ให้รอ');
+  assert.equal(adviceOn(null), 'ไม่มี pattern ในกราฟนี้');
 });
 
 test('patterns that disagree are not an entry', () => {
-  const { word, reason, prices } = describeVerdict(answerWith(confirmedPattern, { direction: 0, hasConflict: true }));
+  const { word, advice } = describeVerdict(answerWith(confirmedPattern, { direction: 0, hasConflict: true }));
   assert.equal(word, 'ยังไม่ถึงจุดเข้า');
-  assert.equal(reason, 'pattern ที่เจอชี้ไปคนละทาง');
-  assert.deepEqual(prices, []);
+  assert.equal(advice, 'รอก่อน pattern ที่เจอชี้ไปคนละทาง');
 });
 
-test('every phase has its own sentence', () => {
-  const phases = ['forming', 'waiting', 'confirming', 'confirmed', 'late', 'trend'];
-  const actions = phases.map((phase) => describePhase({ ...waitingPattern, phase }).action);
-  assert.equal(new Set(actions).size, phases.length);
+test('the levels are what an entry needs, with its record', () => {
+  assert.deepEqual(describeLevels(waitingPattern, answerWith(waitingPattern), NOW), [
+    ['Breakout ▼', '95.00'],
+    ['Target', '85.00'],
+    ['Stop loss', '101.00'],
+    ['แท่งถัดไปปิดในอีก', '25 นาที'],
+    ['เคยถูก', '48% (เดา 50%)'],
+  ]);
 });
 
-test('sentences call a pattern by its English name', () => {
-  const { reason } = describePhase(waitingPattern);
-  assert.equal(reason, 'ราคาใกล้ถึงเส้นของ Double top pattern แล้ว');
+test('a broken line stays in the levels', () => {
+  const [breakout] = describeLevels(confirmedPattern, answerWith(confirmedPattern), NOW);
+  assert.deepEqual(breakout, ['Breakout ▼', '95.00']);
 });
 
-test('a breakout counts down the closes that are left', () => {
-  const actionAfter = (candlesHeld) => describePhase({ ...confirmedPattern, phase: 'confirming', candlesHeld }).action;
-  assert.equal(actionAfter(0), 'ทะลุแล้ว รออีก 2 แท่ง');
-  assert.equal(actionAfter(1), 'ทะลุแล้ว รออีก 1 แท่ง');
+test('a pattern that can break either way shows both lines and no record', () => {
+  const eitherWay = { ...waitingPattern, direction: 0, breakUpPrice: 105, target: null, stop: null, record: null };
+  const levels = describeLevels(eitherWay, answerWith(eitherWay), NOW);
+  assert.deepEqual(levels.map(([label]) => label), ['Breakout ▲', 'Breakout ▼', 'แท่งถัดไปปิดในอีก']);
 });
 
-test('levels show the line to wait for, and whether price is already past it', () => {
-  const levelsAt = (price) => Object.fromEntries(describeLevels(waitingPattern, { ...answerWith(waitingPattern), price }, NOW));
-  assert.equal(levelsAt(100)['Breakout ▼'], '95.00 (อีก 5.0%)');
-  assert.equal(levelsAt(94)['Breakout ▼'], '95.00 (เลยมา 1.1%)');
-  assert.equal(levelsAt(100)['หมดอายุในอีก'], '1 แท่ง');
-  assert.equal(levelsAt(100)['แท่งถัดไปปิดในอีก'], '25 นาที');
-  assert.equal(levelsAt(100)['Breakout ▲'], undefined);
+test('a call that was never tested says so next to its prices', () => {
+  const levels = describeLevels({ ...confirmedPattern, record: null }, answerWith(confirmedPattern), NOW);
+  assert.deepEqual(levels.at(-1), ['เคยถูก', 'ยังไม่มีผลทดสอบ']);
+});
+
+test('the expiry and the reward are kept out of the levels', () => {
+  assert.deepEqual(describeExtraLevels(waitingPattern), [['หมดอายุในอีก', '1 แท่ง'], ['กำไรต่อความเสี่ยง 1 ส่วน', '1.7']]);
+  assert.deepEqual(describeExtraLevels({ ...confirmedPattern, reward: null }), []);
+  assert.deepEqual(describeExtraLevels({ ...waitingPattern, phase: 'trend', reward: null }), [], 'a trend has no breakout to run out of time for');
+});
+
+test('the market status is the age of the price, or the next opening', () => {
+  const opensAt = Date.UTC(2026, 11, 14, 12) / 1000;
+  const priceTime = Date.UTC(2026, 11, 11, 12) / 1000;
+  assert.match(describeMarketStatus({ priceTime, market: { isOpen: true, opensAt: null } }), /^ราคาเมื่อ .*11 ธ\.ค\./);
+  assert.match(describeMarketStatus({ priceTime, market: { isOpen: false, opensAt } }), /^ตลาดปิด เปิดอีกที .*14 ธ\.ค\./);
+  assert.equal(describeMarketStatus({ priceTime, market: { isOpen: false, opensAt: null } }), 'ตลาดปิด');
 });
 
 test('evidence always compares with guessing', () => {
@@ -215,6 +218,20 @@ test('the legend compares a candle with the one before it', () => {
   const firstCandle = describeCandle({ ...candle, volume: 0 }, undefined);
   assert.equal(firstCandle.prices.at(-1)[1], '+3.00 (+2.97%)', 'measured from its own open');
   assert.equal(firstCandle.volume, 'ไม่มีข้อมูล');
+});
+
+test('every pattern that can be found is explained', async () => {
+  const stats = JSON.parse(await readFile('data/stats.json', 'utf8'));
+  const keys = Object.values(stats.timeframes).flatMap(({ patterns }) => Object.keys(patterns));
+  const foundNames = new Set(keys.map((key) => key.split('|')[0]));
+  assert.deepEqual(Object.keys(PATTERN_GUIDE).sort(), [...foundNames].sort());
+});
+
+test('a sketch moves the way its pattern is expected to break', () => {
+  const movesOf = (name) => PATTERN_GUIDE[name].sketch.moves.map((points) => Math.sign(points.at(-1)[1] - points[0][1]));
+  assert.deepEqual(movesOf('Double top'), [-1]);
+  assert.deepEqual(movesOf('Double bottom'), [1]);
+  assert.deepEqual(movesOf('Symmetrical triangle'), [1, -1]);
 });
 
 test('alerts come only when a pattern becomes waiting or confirmed', () => {
