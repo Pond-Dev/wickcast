@@ -1,46 +1,69 @@
-import type { Candle } from '../src/engine/types.ts';
+import { averageTrueRange } from '../src/engine/indicators.ts';
+import type { Candle, Chart } from '../src/engine/types.ts';
 
-export function random(seed: number): () => number {
-  let s = seed;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
+const DAY = 86_400;
 
-/** Candles that walk through the given [bar, price] corners. Corners are exact highs or lows. */
-export function draw(corners: [number, number][], seed = 7): Candle[] {
-  const rnd = random(seed);
-  const out: Candle[] = [];
-  const level = (i: number) => {
-    for (let k = 1; k < corners.length; k++) {
-      const [a, p] = corners[k - 1];
-      const [b, q] = corners[k];
-      if (i <= b) return p + ((q - p) * (i - a)) / (b - a);
-    }
-    return corners[corners.length - 1][1];
+export const toChart = (candles: Candle[]): Chart => ({ candles, atr: averageTrueRange(candles) });
+
+/** Random numbers from 0 to 1 that are the same on every run. */
+export function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
   };
-  const end = corners[corners.length - 1][0];
-  let prev = corners[0][1];
-  for (let i = 0; i <= end; i++) {
-    const m = level(i);
-    const c = m + (rnd() - 0.5) * 0.4;
-    const o = prev;
-    out.push({ t: i * 86400, o, h: Math.max(o, c) + 0.3, l: Math.min(o, c) - 0.3, c, v: 1000 });
-    prev = c;
-  }
-  return out;
 }
 
-export function walk(n: number, seed: number): Candle[] {
-  const rnd = random(seed);
-  const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
-  const out: Candle[] = [];
-  let p = 100;
-  for (let i = 0; i < n; i++) {
-    const o = p;
-    const c = o * Math.exp(gauss() * 0.012);
-    const h = Math.max(o, c) * (1 + rnd() * 0.006);
-    const l = Math.min(o, c) * (1 - rnd() * 0.006);
-    out.push({ t: i * 86400, o, h, l, c, v: 1000 + rnd() * 500 });
-    p = c;
+/** Random numbers spread like a bell curve around 0. */
+export function seededBellCurve(random: () => number): () => number {
+  return () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+}
+
+/** Candles that walk in straight lines through the given [index, price] corners. */
+export function drawCandles(corners: [number, number][]): Candle[] {
+  const random = seededRandom(7);
+  const lastIndex = corners[corners.length - 1][0];
+  const candles: Candle[] = [];
+  let open = corners[0][1];
+  for (let index = 0; index <= lastIndex; index++) {
+    const close = priceBetweenCorners(corners, index) + (random() - 0.5) * 0.4;
+    candles.push({
+      time: index * DAY,
+      open,
+      high: Math.max(open, close) + 0.3,
+      low: Math.min(open, close) - 0.3,
+      close,
+      volume: 1000,
+    });
+    open = close;
   }
-  return out;
+  return candles;
+}
+
+function priceBetweenCorners(corners: [number, number][], index: number): number {
+  const next = corners.findIndex(([cornerIndex], position) => position > 0 && index <= cornerIndex);
+  const [fromIndex, fromPrice] = corners[next - 1];
+  const [toIndex, toPrice] = corners[next];
+  return fromPrice + ((toPrice - fromPrice) * (index - fromIndex)) / (toIndex - fromIndex);
+}
+
+/** A market that moves at random, so no pattern in it means anything. */
+export function randomWalk(count: number, seed: number): Candle[] {
+  const random = seededRandom(seed);
+  const bellCurve = seededBellCurve(random);
+  const candles: Candle[] = [];
+  let open = 100;
+  for (let index = 0; index < count; index++) {
+    const close = open * Math.exp(bellCurve() * 0.012);
+    candles.push({
+      time: index * DAY,
+      open,
+      high: Math.max(open, close) * (1 + random() * 0.006),
+      low: Math.min(open, close) * (1 - random() * 0.006),
+      close,
+      volume: 1000 + random() * 500,
+    });
+    open = close;
+  }
+  return candles;
 }

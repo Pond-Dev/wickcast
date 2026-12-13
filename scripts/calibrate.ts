@@ -1,99 +1,158 @@
 /**
  * Measures how often each pattern was right, on many markets, and writes data/stats.json.
- * Run `npm run calibrate` again after changing any rule in src/engine. Add --fresh to download prices again.
+ * Run `npm run calibrate` after changing any rule in src/engine. Add --fresh to download prices again.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { atr } from '../src/engine/indicators.ts';
-import { track } from '../src/engine/track.ts';
-import { answerSamples, samplesOf, summarize, type PatternRecord, type Sample } from '../src/engine/stats.ts';
-import { AUTO_TIMEFRAMES, FULL_RANGE, fetchSeries, type Timeframe } from '../src/data/yahoo.ts';
+import { AUTO_TIMEFRAMES, DAY, type Timeframe } from '../src/data/timeframes.ts';
+import { FULL_RANGE, fetchSeries } from '../src/data/yahoo.ts';
+import { trackPatterns } from '../src/engine/follow.ts';
+import { averageTrueRange } from '../src/engine/indicators.ts';
+import { rulesFingerprint } from '../src/engine/rules.ts';
+import { answerSamples, patternSamples, type Sample } from '../src/engine/samples.ts';
+import { summarize, type PatternRecord } from '../src/engine/stats.ts';
+import type { Candle, Chart } from '../src/engine/types.ts';
+import type { StoredRecords } from '../src/forecast/records.ts';
 
-const UNIVERSE = {
+const MARKETS = {
   forex: ['EURUSD=X', 'GBPUSD=X', 'JPY=X', 'CHF=X', 'AUDUSD=X', 'NZDUSD=X', 'CAD=X', 'EURJPY=X', 'GBPJPY=X', 'EURGBP=X', 'AUDJPY=X', 'THB=X'],
   commodities: ['GC=F', 'SI=F', 'CL=F', 'NG=F', 'HG=F'],
   indices: ['^GSPC', '^NDX', '^DJI', '^GDAXI', '^FTSE', '^N225', '^HSI', '^SET.BK'],
   crypto: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD', 'BNB-USD', 'ADA-USD', 'DOGE-USD'],
-  us: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'TSLA', 'GOOGL', 'META', 'AMD', 'JPM', 'XOM', 'KO', 'DIS', 'INTC', 'BA', 'WMT', 'NFLX'],
-  thai: ['PTT.BK', 'AOT.BK', 'CPALL.BK', 'KBANK.BK', 'SCB.BK', 'ADVANC.BK', 'GULF.BK', 'BDMS.BK', 'PTTEP.BK', 'SCC.BK', 'DELTA.BK', 'CPN.BK', 'MINT.BK', 'TRUE.BK', 'BBL.BK', 'KTB.BK'],
+  usStocks: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'TSLA', 'GOOGL', 'META', 'AMD', 'JPM', 'XOM', 'KO', 'DIS', 'INTC', 'BA', 'WMT', 'NFLX'],
+  thaiStocks: [
+    'PTT.BK', 'AOT.BK', 'CPALL.BK', 'KBANK.BK', 'SCB.BK', 'ADVANC.BK', 'GULF.BK', 'BDMS.BK',
+    'PTTEP.BK', 'SCC.BK', 'DELTA.BK', 'CPN.BK', 'MINT.BK', 'TRUE.BK', 'BBL.BK', 'KTB.BK',
+  ],
 };
-const CLUSTER_DAYS: Record<string, number> = { '1h': 7, '4h': 14, '1d': 30, '1wk': 91 };
-const fresh = process.argv.includes('--fresh');
+/** The markets on the page. Each also gets a record of its own. */
+const SHOWN_SYMBOLS = ['GC=F', 'BTC-USD'];
 
-async function history(symbol: string, tf: Timeframe) {
-  const file = `.cache/${symbol.replace(/[^A-Za-z0-9.-]/g, '_')}_${tf}.json`;
-  if (!fresh) {
-    try {
-      return JSON.parse(await readFile(file, 'utf8')).candles;
-    } catch {}
-  }
-  const series = await fetchSeries(symbol, tf, FULL_RANGE[tf]);
-  await writeFile(file, JSON.stringify({ candles: series.candles }));
-  await new Promise((r) => setTimeout(r, 250));
-  return series.candles;
+/** A rule must work on the older part and again on the newer part. */
+const OLDER_PART = 0.7;
+/** Calls inside one period count as one, because markets move together. Longer candles need longer periods. */
+const PERIOD_DAYS: Partial<Record<Timeframe, number>> = { '1h': 7, '4h': 14, '1d': 30, '1wk': 91 };
+
+const CACHE_FOLDER = '.cache';
+const STATS_FILE = 'data/stats.json';
+const PAUSE_BETWEEN_DOWNLOADS_MS = 250;
+const downloadAgain = process.argv.includes('--fresh');
+
+/** All samples of one timeframe, sorted into the groups that get a record. */
+interface Collection {
+  marketCount: number;
+  candleCount: number;
+  recent: Set<Sample>;
+  byPattern: Map<string, Sample[]>;
+  confirmedBySymbol: Map<string, Sample[]>;
+  confirmedByMarketType: Map<string, Sample[]>;
+  answersByPhase: Map<string, Sample[]>;
 }
 
-await mkdir('.cache', { recursive: true });
-await mkdir('data', { recursive: true });
-
-const timeframes: Record<string, { patterns: Record<string, PatternRecord>; answers: Record<string, PatternRecord>; markets: Record<string, PatternRecord>; symbols: number; candles: number }> = {};
-for (const tf of AUTO_TIMEFRAMES) {
-  const pool = new Map<string, Sample[]>();
-  const answers: Sample[] = [];
-  const recent = new Set<Sample>();
-  const byMarket = new Map<string, Sample[]>();
-  let symbols = 0;
-  let candles = 0;
-  for (const [market, list] of Object.entries(UNIVERSE)) {
-    for (const symbol of list) {
-      let c;
-      try {
-        c = await history(symbol, tf);
-      } catch (e) {
-        console.warn(`skip ${symbol} ${tf}: ${(e as Error).message}`);
-        continue;
-      }
-      const a = atr(c);
-      const all = track(c, a);
-      const cutoff = c[Math.floor(c.length * 0.7)].t;
-      for (const s of samplesOf(c, a, all)) {
-        if (s.t >= cutoff) recent.add(s);
-        if (!pool.has(s.key)) pool.set(s.key, []);
-        pool.get(s.key)!.push(s);
-        if (s.key.endsWith('confirmed')) {
-          if (!byMarket.has(market)) byMarket.set(market, []);
-          byMarket.get(market)!.push(s);
-        }
-      }
-      for (const s of answerSamples(c, a, all)) {
-        if (s.t >= cutoff) recent.add(s);
-        answers.push(s);
-      }
-      symbols++;
-      candles += c.length;
-    }
-  }
-  const sum = (s: Sample[]) => summarize(s, (x) => recent.has(x), CLUSTER_DAYS[tf] * 86400);
-  const group = (m: Iterable<[string, Sample[]]>) => Object.fromEntries([...m].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, s]) => [k, sum(s)]));
-  const phases = new Map<string, Sample[]>([['all', answers]]);
-  for (const s of answers) {
-    if (!phases.has(s.key)) phases.set(s.key, []);
-    phases.get(s.key)!.push(s);
-  }
-  timeframes[tf] = { patterns: group(pool), answers: group(phases), markets: group(byMarket), symbols, candles };
-  console.log(`${tf}: ${symbols} markets, ${candles} candles, ${[...pool.values()].reduce((n, s) => n + s.length, 0)} samples`);
+await mkdir(CACHE_FOLDER, { recursive: true });
+const stored: StoredRecords = { rules: rulesFingerprint(), timeframes: {} };
+const reports: string[] = [];
+for (const timeframe of AUTO_TIMEFRAMES) {
+  const collection = await collectSamples(timeframe);
+  const recordsOf = (groups: Map<string, Sample[]>) => summarizeGroups(groups, collection.recent, PERIOD_DAYS[timeframe]! * DAY);
+  const patterns = recordsOf(collection.byPattern);
+  const markets = recordsOf(collection.confirmedBySymbol);
+  stored.timeframes[timeframe] = { marketCount: collection.marketCount, patterns, markets };
+  reports.push(
+    `\n== ${timeframe}: ${collection.marketCount} markets, ${collection.candleCount} candles ==`,
+    reportTable('Answers of the app', recordsOf(collection.answersByPhase)),
+    reportTable('Markets on the page, confirmed patterns', markets),
+    reportTable('Market types, confirmed patterns', recordsOf(collection.confirmedByMarketType)),
+    reportTable('Confirmed patterns', onlyConfirmed(patterns)),
+  );
 }
-await writeFile('data/stats.json', JSON.stringify({ made: new Date().toISOString().slice(0, 10), timeframes }));
+await writeFile(STATS_FILE, JSON.stringify(stored));
+console.log(reports.join('\n'));
 
-const pct = (x: number) => (x * 100).toFixed(1).padStart(5);
-for (const [tf, t] of Object.entries(timeframes)) {
-  console.log(`\n== ${tf} ==  (hit% vs guess%, edge in points, z; early z / recent z; trades meanR)`);
-  for (const [title, set] of [['answers', t.answers], ['markets, confirmed', t.markets], ['patterns', t.patterns]] as const) {
-    console.log(`-- ${title}`);
-    for (const [k, r] of Object.entries(set)) {
-      if (title === 'patterns' && !k.endsWith('confirmed') && !k.includes('staircase')) continue;
-      console.log(
-        `${k.padEnd(40)} n=${String(r.n).padStart(6)} ${pct(r.hit)} vs ${pct(r.base)}  ${(r.edge * 100).toFixed(1).padStart(5)}  z=${r.z.toFixed(1).padStart(5)}  ${r.early.z.toFixed(1)}/${r.recent.z.toFixed(1)}  ${r.trades ? `R=${r.trades.meanR} (n=${r.trades.n})` : ''}  ${r.grade}`,
-      );
+async function collectSamples(timeframe: Timeframe): Promise<Collection> {
+  const collection: Collection = {
+    marketCount: 0,
+    candleCount: 0,
+    recent: new Set(),
+    byPattern: new Map(),
+    confirmedBySymbol: new Map(),
+    confirmedByMarketType: new Map(),
+    answersByPhase: new Map(),
+  };
+  for (const [marketType, symbols] of Object.entries(MARKETS)) {
+    // Yahoo's daily forex "close" is the price at the start of the day, so those candles cannot be trusted.
+    if (marketType === 'forex' && timeframe === '1d') continue;
+    for (const symbol of symbols) {
+      const candles = await loadHistory(symbol, timeframe);
+      if (candles) addMarket(collection, marketType, symbol, candles);
     }
   }
+  return collection;
+}
+
+function addMarket(collection: Collection, marketType: string, symbol: string, candles: Candle[]): void {
+  const chart: Chart = { candles, atr: averageTrueRange(candles) };
+  const patterns = trackPatterns(chart);
+  const fromPatterns = patternSamples(chart, patterns);
+  const fromAnswers = answerSamples(chart, patterns);
+  collection.marketCount++;
+  collection.candleCount += candles.length;
+
+  const recentFrom = candles[Math.floor(candles.length * OLDER_PART)].time;
+  for (const sample of [...fromPatterns, ...fromAnswers]) {
+    if (sample.time >= recentFrom) collection.recent.add(sample);
+  }
+  for (const sample of fromPatterns) {
+    addToGroup(collection.byPattern, sample.key, sample);
+    if (!sample.key.endsWith('confirmed')) continue;
+    addToGroup(collection.confirmedByMarketType, marketType, sample);
+    if (SHOWN_SYMBOLS.includes(symbol)) addToGroup(collection.confirmedBySymbol, symbol, sample);
+  }
+  for (const sample of fromAnswers) {
+    addToGroup(collection.answersByPhase, 'all', sample);
+    addToGroup(collection.answersByPhase, sample.key, sample);
+  }
+}
+
+function addToGroup(groups: Map<string, Sample[]>, key: string, sample: Sample): void {
+  const group = groups.get(key);
+  if (group) group.push(sample);
+  else groups.set(key, [sample]);
+}
+
+/** Prices from an earlier run when there are any. Null when Yahoo cannot deliver this market. */
+async function loadHistory(symbol: string, timeframe: Timeframe): Promise<Candle[] | null> {
+  const file = `${CACHE_FOLDER}/${symbol.replace(/[^A-Za-z0-9.-]/g, '_')}_${timeframe}.json`;
+  if (!downloadAgain) {
+    const cached = await readFile(file, 'utf8').catch(() => null);
+    if (cached) return JSON.parse(cached);
+  }
+  try {
+    const { candles } = await fetchSeries(symbol, timeframe, FULL_RANGE[timeframe]);
+    await writeFile(file, JSON.stringify(candles));
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_DOWNLOADS_MS));
+    return candles;
+  } catch (error) {
+    console.warn(`Skipped ${symbol} on ${timeframe}: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+function summarizeGroups(groups: Map<string, Sample[]>, recent: Set<Sample>, periodSeconds: number): Record<string, PatternRecord> {
+  const keys = [...groups.keys()].sort();
+  return Object.fromEntries(keys.map((key) => [key, summarize(groups.get(key)!, (sample) => recent.has(sample), periodSeconds)]));
+}
+
+function onlyConfirmed(records: Record<string, PatternRecord>): Record<string, PatternRecord> {
+  return Object.fromEntries(Object.entries(records).filter(([key]) => key.endsWith('confirmed')));
+}
+
+function reportTable(title: string, records: Record<string, PatternRecord>): string {
+  const percent = (rate: number) => `${(rate * 100).toFixed(1)}%`.padStart(6);
+  const rows = Object.entries(records).map(([key, record]) => {
+    const zScores = [record, record.early, record.recent].map((score) => score.zScore.toFixed(1).padStart(5)).join(' ');
+    const trades = record.trades ? `${record.trades.averageResult.toFixed(3).padStart(7)} x risk` : '';
+    return `${key.padEnd(40)} ${String(record.cases).padStart(6)} ${percent(record.hitRate)} ${percent(record.guessRate)} ${zScores}  ${record.grade.padEnd(6)} ${trades}`;
+  });
+  const header = `${title.padEnd(40)}  cases    hit  guess     z early  late  grade  average trade`;
+  return [header, ...rows, ''].join('\n');
 }

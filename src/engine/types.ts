@@ -1,27 +1,34 @@
-export type Dir = -1 | 0 | 1;
+/** 1 = up, -1 = down, 0 = either way or unknown. */
+export type Direction = -1 | 0 | 1;
 
 export interface Candle {
-  /** Bar open time, unix seconds. */
-  t: number;
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-  v: number;
+  /** When the candle opened, in unix seconds. */
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
 }
 
-export interface Pivot {
-  i: number;
-  p: number;
-  /** 1 = swing high, -1 = swing low. */
-  kind: 1 | -1;
-  /** Bar at which the swing became known. Always later than `i`. */
-  at: number;
+/** Closed candles with their average true range, the yardstick every rule measures in. */
+export interface Chart {
+  candles: Candle[];
+  atr: number[];
 }
 
-/** value(i) = base + slope * i */
+/** A local top or bottom. */
+export interface Swing {
+  index: number;
+  price: number;
+  kind: 'high' | 'low';
+  /** The candle at which this swing could first be recognised. Always after `index`. */
+  knownAt: number;
+}
+
+/** A straight line across the chart: price = intercept + slope * candle index. */
 export interface Line {
-  base: number;
+  intercept: number;
   slope: number;
 }
 
@@ -39,55 +46,60 @@ export type PatternId =
   | 'rounded'
   | 'cup-and-handle';
 
-export type Family = 'line' | 'top' | 'bottom' | 'stair-up' | 'stair-down';
+/** Patterns of one family over the same candles are readings of the same thing, so only one is kept. */
+export type Family = 'line' | 'top' | 'bottom' | 'rising-stairs' | 'falling-stairs';
 
-/** A pattern as it was known at bar `ready`, before anything that came later. */
+/** A pattern as it looked at candle `readyIndex`, before anything that came later. */
 export interface Setup {
   pattern: PatternId;
   name: string;
   family: Family;
-  /** Direction the pattern predicts. 0 = either way (symmetrical triangle without a trend). */
-  expect: Dir;
-  start: number;
-  last: number;
-  ready: number;
-  expiry: number;
-  /** A close above `up` / below `down` is a breakout. Null = that side does not trigger. */
-  up: Line | null;
-  down: Line | null;
-  /** A close beyond these cancels the pattern. */
-  voidUp: Line | null;
-  voidDown: Line | null;
-  stopUp: number;
-  stopDown: number;
-  /** Pattern height, used for the profit target. 0 = the pattern has no target. */
+  /** Where the pattern says price will go. */
+  direction: Direction;
+  startIndex: number;
+  endIndex: number;
+  /** The candle at which the pattern was complete enough to recognise. */
+  readyIndex: number;
+  /** Without a breakout by this candle, the pattern is dropped. */
+  expiryIndex: number;
+  /** A close above / below these lines is a breakout. Null when that side is not one. */
+  breakUp: Line | null;
+  breakDown: Line | null;
+  /** A close above / below these lines cancels the pattern. */
+  cancelAbove: Line | null;
+  cancelBelow: Line | null;
+  stopIfUp: number;
+  stopIfDown: number;
+  /** Distance from the breakout to the profit target. 0 = the pattern has no target. */
   height: number;
-  /** 0..1, how clean the shape is. */
+  /** How clean the shape is, from 0 to 1. */
   quality: number;
-  /** Outline for the chart: connected points and straight edges, in [bar, price]. */
+  /** The shape to draw: connected [index, price] points. */
   outline: [number, number][];
+  /** Straight edges to draw: [fromIndex, fromPrice, toIndex, toPrice]. */
   edges: [number, number, number, number][];
 }
 
-export type Outcome = 'target' | 'stop' | 'failed' | 'expired' | 'void' | 'replaced' | 'timeout';
+export type Outcome = 'target' | 'stop' | 'failed' | 'expired' | 'cancelled' | 'replaced' | 'timeout';
 
-/** What happened to a setup after `ready`, up to the last bar available. */
-export interface Life {
-  dir: Dir;
-  broke: number | null;
-  level: number;
+/** What happened to a setup after it was ready. Each index stays null until its event happens. */
+export interface Progress {
+  direction: Direction;
+  breakoutIndex: number | null;
+  breakoutPrice: number | null;
   target: number | null;
   stop: number;
-  confirmed: number | null;
-  end: number | null;
+  confirmedIndex: number | null;
+  endIndex: number | null;
   outcome: Outcome | null;
 }
 
-export interface Tracked {
+export interface TrackedPattern {
   setup: Setup;
-  life: Life;
-  /** True when this setup only refines an earlier one of the same pattern. */
-  renewal: boolean;
+  progress: Progress;
+  /** True when this only refines an earlier reading of the same pattern. */
+  isRenewal: boolean;
 }
 
-export type Phase = 'ready' | 'confirming' | 'waiting' | 'forming' | 'late' | 'trend';
+/** Where an open pattern stands. `trend` is for staircases, which have no breakout to wait for. */
+export type Phase = 'forming' | 'waiting' | 'confirming' | 'confirmed' | 'late' | 'trend';

@@ -1,0 +1,90 @@
+import { priceAt } from './indicators.ts';
+import type { Chart, Direction, Phase, Setup, TrackedPattern } from './types.ts';
+
+/** A pattern without a breakout is `waiting` once price is this close to its line, in ATRs. */
+const WAITING_DISTANCE_ATR = 1;
+/** A confirmed pattern is too late to enter after this many candles, or past this part of the way to its target. */
+const ENTRY_WINDOW = 5;
+const LATE_PROGRESS = 0.5;
+/** Patterns disagree when the weaker side weighs more than this part of the stronger side. */
+const CONFLICT_RATIO = 0.6;
+/** How much a pattern counts towards the answer. */
+const PHASE_WEIGHT: Record<Phase, number> = { confirmed: 1, confirming: 0.8, waiting: 0.5, late: 0.4, forming: 0.35, trend: 0.25 };
+
+export interface ActivePattern {
+  tracked: TrackedPattern;
+  phase: Phase;
+  direction: Direction;
+  weight: number;
+}
+
+export interface Reading {
+  /** 0 = no pattern, or patterns disagree. */
+  direction: Direction;
+  phase: Phase | 'none';
+  hasConflict: boolean;
+  /** The pattern behind the answer. */
+  lead: ActivePattern | null;
+  /** Every open pattern, heaviest first. */
+  active: ActivePattern[];
+}
+
+/** One answer from all patterns open at candle `index`, using nothing after it. */
+export function readChart(chart: Chart, patterns: TrackedPattern[], index: number): Reading {
+  const active = patterns
+    .filter((tracked) => isOpenAt(tracked, index))
+    .map((tracked) => toActivePattern(chart, tracked, index))
+    .sort((first, second) => second.weight - first.weight);
+  if (active.length === 0) return { direction: 0, phase: 'none', hasConflict: false, lead: null, active };
+
+  const upWeight = totalWeight(active, 1);
+  const downWeight = totalWeight(active, -1);
+  const hasConflict = Math.min(upWeight, downWeight) > CONFLICT_RATIO * Math.max(upWeight, downWeight);
+  const direction = hasConflict ? 0 : (Math.sign(upWeight - downWeight) as Direction);
+  const lead = active.find((pattern) => pattern.direction === direction) ?? active[0];
+  return { direction, phase: lead.phase, hasConflict, lead, active };
+}
+
+function toActivePattern(chart: Chart, tracked: TrackedPattern, index: number): ActivePattern {
+  const phase = phaseAt(chart, tracked, index);
+  return { tracked, phase, direction: directionAt(tracked, index), weight: PHASE_WEIGHT[phase] * tracked.setup.quality };
+}
+
+const totalWeight = (active: ActivePattern[], direction: Direction): number =>
+  active.reduce((total, pattern) => total + (pattern.direction === direction ? pattern.weight : 0), 0);
+
+export function isOpenAt({ setup, progress }: TrackedPattern, index: number): boolean {
+  return setup.readyIndex <= index && (progress.endIndex === null || progress.endIndex > index);
+}
+
+const hasHappened = (eventIndex: number | null, index: number): eventIndex is number => eventIndex !== null && eventIndex <= index;
+
+export function directionAt({ setup, progress }: TrackedPattern, index: number): Direction {
+  return hasHappened(progress.breakoutIndex, index) ? progress.direction : setup.direction;
+}
+
+export function phaseAt({ candles, atr }: Chart, { setup, progress }: TrackedPattern, index: number): Phase {
+  const price = candles[index].close;
+  if (setup.pattern === 'staircase') return 'trend';
+  if (!hasHappened(progress.breakoutIndex, index)) {
+    const breakout = nextBreakout(setup, index, price);
+    const isNear = breakout !== null && Math.abs(price - breakout.price) <= WAITING_DISTANCE_ATR * atr[index];
+    return isNear ? 'waiting' : 'forming';
+  }
+  if (!hasHappened(progress.confirmedIndex, index)) return 'confirming';
+
+  const wayToTarget = Math.abs(progress.target! - progress.breakoutPrice!);
+  const wayDone = ((price - progress.breakoutPrice!) * progress.direction) / wayToTarget;
+  const isLate = index - progress.confirmedIndex > ENTRY_WINDOW || wayDone > LATE_PROGRESS;
+  return isLate ? 'late' : 'confirmed';
+}
+
+/** The line price has to pass next. When both sides count, the nearest one. */
+export function nextBreakout(setup: Setup, index: number, price: number): { direction: Direction; price: number } | null {
+  const up = setup.breakUp && { direction: 1 as Direction, price: priceAt(setup.breakUp, index) };
+  const down = setup.breakDown && { direction: -1 as Direction, price: priceAt(setup.breakDown, index) };
+  if (!up || !down) return up ?? down;
+  if (setup.direction > 0) return up;
+  if (setup.direction < 0) return down;
+  return Math.abs(up.price - price) <= Math.abs(down.price - price) ? up : down;
+}
