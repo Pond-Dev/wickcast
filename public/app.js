@@ -4,6 +4,7 @@ import { renderDetails, renderLevels } from './details.js';
 import { MARKET_NAMES, TIMEFRAME_LABELS, formatPrice } from './format.js';
 import { renderCandleValues } from './legend.js';
 import { renderPatternList } from './pattern-list.js';
+import { canPlaySound } from './sound.js';
 import { renderVerdict } from './verdict.js';
 import { renderWatchlist } from './watchlist.js';
 import { PHASE_WORDS, describeMarketStatus, describePick, describeTest, describeVerdict, patternTitle } from './wording.js';
@@ -12,6 +13,7 @@ const REFRESH_MS = 60_000;
 
 const page = {
   alerts: document.getElementById('alerts'),
+  soundHint: document.getElementById('sound-hint'),
   message: document.getElementById('message'),
   chart: document.getElementById('chart'),
   chartName: document.getElementById('chart-name'),
@@ -38,14 +40,16 @@ for (const button of page.timeframeButtons) {
 }
 page.alerts.addEventListener('click', async () => {
   const problem = await toggleAlerts();
-  renderAlertButton();
+  renderAlerts();
   showMessage(problem);
   // The first look only remembers the state of things, so take it now and not a minute from now.
   if (areAlertsOn()) loadWatchlist();
 });
+// Any click allows sound, so the hint can go.
+document.addEventListener('click', renderAlerts);
 window.addEventListener('hashchange', () => switchTo(readAddress()));
 
-renderAlertButton();
+renderAlerts();
 renderTimeframes();
 showMarkets();
 showMessage('กำลังโหลดราคา…');
@@ -121,7 +125,7 @@ async function loadWatchlist() {
     const answer = await fetchForecast(market, 'auto').catch(() => null);
     state.autoAnswers[market] = answer;
     showMarkets();
-    if (answer && areAlertsOn()) alertAboutChanges(market, answer.picks);
+    if (answer && areAlertsOn()) alertAboutChanges(market, answer.picks, market === state.market ? state.timeframe : null);
   }
 }
 
@@ -186,10 +190,11 @@ function describeTimeframe(timeframe) {
   return pick ? describePick(pick) : { text: 'ไม่มีราคา', tone: '' };
 }
 
-function renderAlertButton() {
+function renderAlerts() {
   const isOn = areAlertsOn();
   page.alerts.setAttribute('aria-pressed', isOn);
   page.alerts.textContent = isOn ? 'แจ้งเตือน: เปิด' : 'แจ้งเตือน: ปิด';
+  page.soundHint.hidden = !isOn || canPlaySound();
 }
 
 function showMessage(text) {

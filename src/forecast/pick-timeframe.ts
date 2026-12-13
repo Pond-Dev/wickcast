@@ -28,6 +28,8 @@ export interface TimeframePick {
   direction: Direction;
   phase: Phase | 'none';
   hasConflict: boolean;
+  /** The prices of an entry that is open right now. */
+  entry: { target: number; stop: number } | null;
   patternName: string | null;
   grade: Grade | null;
   /** The next larger timeframe, when it points the other way. */
@@ -44,9 +46,16 @@ export function pickTimeframe(readings: TimeframeReading[]): TimeframePick[] {
     const opposedBy = findOpposition(direction, readings[position + 1]);
     const score = scoreReading(reading, record, opposedBy !== null);
     const isAutoCandidate = AUTO_TIMEFRAMES.includes(timeframe);
-    return { timeframe, isAutoCandidate, direction, phase, hasConflict, patternName, grade: record?.grade ?? null, opposedBy, score };
+    const entry = openEntryOf(reading);
+    return { timeframe, isAutoCandidate, direction, phase, hasConflict, entry, patternName, grade: record?.grade ?? null, opposedBy, score };
   });
   return picks.sort((first, second) => Number(second.isAutoCandidate) - Number(first.isAutoCandidate) || second.score - first.score);
+}
+
+function openEntryOf({ hasConflict, lead }: Reading): TimeframePick['entry'] {
+  if (hasConflict || lead?.phase !== 'confirmed') return null;
+  const { target, stop } = lead.tracked.progress;
+  return { target: target!, stop };
 }
 
 function findOpposition(direction: Direction, larger: TimeframeReading | undefined): Timeframe | null {

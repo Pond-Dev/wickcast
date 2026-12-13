@@ -71,8 +71,10 @@ h1 { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-r
 
 /* Chart */
 main { grid-area: chart; position: relative; display: flex; flex-direction: column; min-width: 0; }
-/* Floats above the chart, so that nothing moves when it comes and goes. */
-#message { position: absolute; z-index: 3; top: 12px; left: 50%; max-width: calc(100% - 24px); padding: 8px 16px; border-radius: 6px; background: var(--ink); color: var(--paper); transform: translateX(-50%); }
+/* Both float above the page, so that nothing moves when they come and go. */
+#message, #sound-hint { z-index: 3; left: 50%; max-width: calc(100% - 24px); padding: 8px 16px; border-radius: 6px; background: var(--ink); color: var(--paper); transform: translateX(-50%); }
+#message { position: absolute; top: 12px; }
+#sound-hint { position: fixed; bottom: 16px; pointer-events: none; white-space: nowrap; }
 .plot { position: relative; flex: 1; min-height: 0; }
 #chart { position: absolute; inset: 0; }
 /* Ends before the price axis. */

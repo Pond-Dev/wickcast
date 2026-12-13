@@ -128,7 +128,9 @@ test('a pattern is gone as soon as price leaves its entry, without waiting for t
     const openCandle = { time: 0, open: linePrice!, high, low, close, volume: 1 };
     const { reading, patterns, picks } = await forecast('4h', doubleTopOn4h(closedCount, openCandle), NOW);
     assert.equal(patterns[0]?.phase ?? 'none', reading.phase);
-    assert.equal(picks.find(({ timeframe }) => timeframe === '4h')!.phase, reading.phase);
+    const pick = picks.find(({ timeframe }) => timeframe === '4h')!;
+    assert.equal(pick.phase, reading.phase);
+    assert.deepEqual(pick.entry, reading.phase === 'confirmed' ? { target, stop } : null);
     return reading.phase;
   };
   const priceOnTheWay = (share: number) => linePrice! + share * (target! - linePrice!);

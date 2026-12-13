@@ -1,5 +1,6 @@
-import { MARKET_NAMES, TIMEFRAME_LABELS } from './format.js';
-import { DIRECTION_WORDS, ENTRY_OPEN, patternTitle } from './wording.js';
+import { MARKET_NAMES, TIMEFRAME_LABELS, formatPrice } from './format.js';
+import { playEntrySound } from './sound.js';
+import { DIRECTION_WORDS, ENTRY_OPEN, STOP_LOSS, TARGET, patternTitle } from './wording.js';
 
 const ALERT_PHASES = { waiting: 'ใกล้ทะลุ', confirmed: ENTRY_OPEN };
 const SETTING = 'wickcast-alerts';
@@ -9,7 +10,7 @@ const knownStates = new Map();
 
 export const areAlertsOn = () => localStorage.getItem(SETTING) === 'on' && Notification.permission === 'granted';
 
-/** Turns alerts on or off. Returns a message when the browser does not allow them. */
+/** Turns alerts on, with a sample of their sound, or off. Returns a message when the browser does not allow them. */
 export async function toggleAlerts() {
   if (areAlertsOn()) {
     localStorage.removeItem(SETTING);
@@ -19,30 +20,37 @@ export async function toggleAlerts() {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return 'เบราว์เซอร์บล็อกการแจ้งเตือนอยู่ อนุญาตให้หน้านี้แจ้งเตือนก่อน แล้วกดใหม่อีกครั้ง';
   localStorage.setItem(SETTING, 'on');
+  playEntrySound(1);
   return null;
 }
 
-/** Compares a market with the last look and alerts about each pattern that just became waiting or confirmed. */
-export function alertAboutChanges(market, picks) {
-  for (const change of findChanges(knownStates, market, picks)) {
-    new Notification(change.title, { body: change.body, icon: '/icon.svg', tag: change.title });
+/**
+ * Compares a market with the last look and alerts about each pattern that just became waiting or confirmed.
+ * Small timeframes only count while their chart is on screen. `shownTimeframe` is null for the other market.
+ */
+export function alertAboutChanges(market, picks, shownTimeframe) {
+  for (const { title, body, entryDirection } of findChanges(knownStates, market, picks, shownTimeframe)) {
+    new Notification(title, { body, icon: '/icon.svg', tag: title, silent: entryDirection !== null });
+    if (entryDirection !== null) playEntrySound(entryDirection);
   }
 }
 
-/** Remembers the new state in `states` and returns what is worth an alert. */
-export function findChanges(states, market, picks) {
+/** Remembers the new state in `states` and returns what is worth an alert. `entryDirection` is null when no entry opened. */
+export function findChanges(states, market, picks, shownTimeframe) {
   const changes = [];
-  for (const { timeframe, isAutoCandidate, phase, patternName, direction, hasConflict } of picks) {
-    if (!isAutoCandidate) continue;
+  for (const { timeframe, isAutoCandidate, phase, patternName, direction, hasConflict, entry } of picks) {
     const key = `${market} ${timeframe}`;
-    const state = `${patternName} ${phase}`;
+    const state = `${patternName} ${phase} ${hasConflict}`;
     const previousState = states.get(key);
     states.set(key, state);
     const isNews = previousState !== undefined && previousState !== state;
-    if (!isNews || hasConflict || !(phase in ALERT_PHASES)) continue;
+    const isWatched = isAutoCandidate || timeframe === shownTimeframe;
+    if (!isNews || !isWatched || hasConflict || !(phase in ALERT_PHASES)) continue;
+    const prices = entry ? `, ${TARGET} ${formatPrice(entry.target)}, ${STOP_LOSS} ${formatPrice(entry.stop)}` : '';
     changes.push({
       title: `${MARKET_NAMES[market]} ${TIMEFRAME_LABELS[timeframe]}: ${ALERT_PHASES[phase]}`,
-      body: `${patternTitle(patternName)}: ${DIRECTION_WORDS[direction]}`,
+      body: `${patternTitle(patternName)}: ${DIRECTION_WORDS[direction]}${prices}`,
+      entryDirection: entry ? direction : null,
     });
   }
   return changes;

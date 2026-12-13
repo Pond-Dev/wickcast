@@ -235,20 +235,35 @@ test('a sketch moves the way its pattern is expected to break', () => {
 test('alerts come only when a pattern becomes waiting or confirmed', () => {
   const states = new Map();
   const look = (phase, hasConflict = false) =>
-    findChanges(states, 'gold', [{ timeframe: '4h', isAutoCandidate: true, phase, patternName: 'Double top', direction: -1, hasConflict }]);
+    findChanges(states, 'gold', [{ timeframe: '4h', isAutoCandidate: true, phase, patternName: 'Double top', direction: -1, hasConflict }], null);
   assert.equal(look('waiting').length, 0, 'the first look only remembers');
   assert.equal(look('waiting').length, 0, 'nothing changed');
   assert.equal(look('confirming').length, 0, 'not worth an alert');
-  assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ถึงจุดเข้าแล้ว', body: 'Double top pattern: ลง' }]);
+  assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ถึงจุดเข้าแล้ว', body: 'Double top pattern: ลง', entryDirection: null }]);
   assert.equal(look('waiting', true).length, 0, 'patterns disagree');
 });
 
-test('small candles never send alerts', () => {
+test('small candles only send alerts while their chart is on screen', () => {
   const states = new Map();
-  const lookAt5m = (phase) =>
-    findChanges(states, 'gold', [{ timeframe: '5m', isAutoCandidate: false, phase, patternName: 'Double top', direction: -1, hasConflict: false }]);
-  lookAt5m('waiting');
-  assert.deepEqual(lookAt5m('confirmed'), []);
+  const lookAt5m = (phase, shownTimeframe) =>
+    findChanges(states, 'gold', [{ timeframe: '5m', isAutoCandidate: false, phase, patternName: 'Double top', direction: -1, hasConflict: false }], shownTimeframe);
+  lookAt5m('forming', null);
+  assert.equal(lookAt5m('waiting', null).length, 0);
+  assert.equal(lookAt5m('waiting', '5m').length, 0, 'opening the chart is not news');
+  assert.equal(lookAt5m('confirmed', '5m').length, 1);
+});
+
+test('an alert about an open entry carries its prices and its direction', () => {
+  const states = new Map();
+  const look = (phase, hasConflict, entry) =>
+    findChanges(states, 'gold', [{ timeframe: '4h', isAutoCandidate: true, phase, patternName: 'Double top', direction: -1, hasConflict, entry }], null);
+  look('forming', false, null);
+  assert.equal(look('waiting', false, null)[0].entryDirection, null, 'no sound yet');
+  const prices = { target: 85, stop: 101 };
+  assert.equal(look('confirmed', true, prices).length, 0, 'patterns disagree');
+  const [change] = look('confirmed', false, prices);
+  assert.equal(change.body, 'Double top pattern: ลง, Target 85.00, Stop loss 101.00');
+  assert.equal(change.entryDirection, -1);
 });
 
 test('prices, volumes and durations are short', () => {
