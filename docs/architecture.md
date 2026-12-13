@@ -96,7 +96,7 @@ sequenceDiagram
   participant E as engine
   P->>S: GET /api/forecast?market=gold&timeframe=auto
   S->>F: forecast(auto, price loader, now)
-  F->>D: 1h, 4h, 1d and 1wk candles
+  F->>D: candles of all six timeframes
   D-->>F: closed candles, open candle, trading hours
   F->>E: read each chart
   E-->>F: open patterns and one answer per timeframe
@@ -104,7 +104,7 @@ sequenceDiagram
   F-->>P: best timeframe, its patterns, levels and record
 ```
 
-Auto ranks a timeframe by the record of its pattern first, then by how close the pattern is to a decision. It marks a timeframe down when the next larger one points the other way.
+Auto compares the 1-hour, 4-hour, daily and weekly charts. It ranks a timeframe by the record of its pattern first, then by how close the pattern is to a decision. It marks a timeframe down when the next larger one points the other way.
 
 The page asks again every minute. Alerts compare each look with the one before.
 
@@ -134,4 +134,5 @@ The page asks again every minute. Alerts compare each look with the one before.
 | Plain page code | React | One screen and little state |
 | The page asks every minute | A push connection | One user, and patterns only change when a candle closes |
 | Alerts from the open page | A background service | Nothing to install. The cost: no alerts while the page is closed |
+| Auto and alerts from 1 hour up | All six timeframes | Replayed over one week of gold, 5m and 15m made Auto change its pick 71 times instead of 7 |
 | No daily forex candles in the back-test | All 64 markets on every timeframe | Yahoo's daily forex close is really the price at the start of the day |

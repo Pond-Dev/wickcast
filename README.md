@@ -8,7 +8,7 @@ It runs on your own computer, for one person. It never places orders.
 
 ## What testing says
 
-On 64 markets and about 920,000 candles (1 hour to 1 week), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
+On 64 markets and about 1.66 million candles (5 minutes to 1 week), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
 
 Treat a call as an idea to check, not a signal to follow. This is not financial advice.
 
@@ -27,14 +27,15 @@ Then open http://localhost:4173.
 
 The page is in Thai. Each pattern also shows its English name, so it can be looked up.
 
-- **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision.
+- **Six timeframes**: 5 and 15 minutes, 1 and 4 hours, 1 day and 1 week, each with its own call.
+- **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
 - **The answer**: up, down or not clear for the next 10 candles.
 - **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), confirmed, or too late to enter.
 - **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
 - **The record** of that same call in the past, next to what guessing scores.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
 - **The 11 patterns** in the bar on the left. The blue ones are on the chart now, and a click shows one.
-- **Alerts** in the browser when a pattern on either market becomes waiting or confirmed. The page has to stay open.
+- **Alerts** in the browser when a pattern on either market becomes waiting or confirmed, on the timeframes that Auto compares. The page has to stay open.
 
 ## How a call is made
 
@@ -51,7 +52,7 @@ The patterns follow [11 chart patterns you should know](https://www.forex.com/en
 
 - Prices come from Yahoo Finance's unofficial chart service. It is meant for personal use and can stop working without notice.
 - Gold is the COMEX future (`GC=F`), because Yahoo has no spot gold price. It can differ from your broker's XAU/USD by some dollars.
-- The 15-minute chart works, but its patterns are not tested: Yahoo only keeps 60 days of it.
+- The 5-minute and 15-minute records cover only about 3 months, because Yahoo keeps no more. Trust them less than the larger timeframes.
 
 ## Commands
 
