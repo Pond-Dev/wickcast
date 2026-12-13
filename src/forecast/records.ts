@@ -36,11 +36,20 @@ export function recordOf(timeframe: Timeframe, name: string, direction: Directio
   return storedRecords.timeframes[timeframe]?.patterns[sampleKey(name, direction, STAGE_OF_PHASE[phase])] ?? null;
 }
 
-/** How many markets were tested on this timeframe, and how confirmed patterns did on this one. */
-export function testOf(timeframe: Timeframe, symbol: string): { marketCount: number; thisMarket: PatternRecord | null } | null {
+/** What the back-test found on one timeframe. */
+export interface TestSummary {
+  marketCount: number;
+  /** How many patterns clearly beat guessing. */
+  betterCount: number;
+  /** Every confirmed pattern on this market alone. */
+  thisMarket: PatternRecord | null;
+}
+
+export function testOf(timeframe: Timeframe, symbol: string): TestSummary | null {
   const tested = storedRecords.timeframes[timeframe];
   if (!tested) return null;
-  return { marketCount: tested.marketCount, thisMarket: tested.markets[symbol] ?? null };
+  const betterPatterns = Object.values(tested.patterns).filter((record) => record.grade === 'better');
+  return { marketCount: tested.marketCount, betterCount: betterPatterns.length, thisMarket: tested.markets[symbol] ?? null };
 }
 
 /** For a pattern that can break either way: the share of past breakouts that went up and down. */

@@ -151,7 +151,9 @@ function reportTable(title: string, records: Record<string, PatternRecord>): str
   const rows = Object.entries(records).map(([key, record]) => {
     const zScores = [record, record.early, record.recent].map((score) => score.zScore.toFixed(1).padStart(5)).join(' ');
     const trades = record.trades ? `${record.trades.averageResult.toFixed(3).padStart(7)} x risk` : '';
-    return `${key.padEnd(40)} ${String(record.cases).padStart(6)} ${percent(record.hitRate)} ${percent(record.guessRate)} ${zScores}  ${record.grade.padEnd(6)} ${trades}`;
+    const cases = String(record.cases).padStart(6);
+    const rates = `${percent(record.hitRate)} ${percent(record.guessRate)}`;
+    return `${key.padEnd(40)} ${cases} ${rates} ${zScores}  ${record.grade.padEnd(6)} ${trades}`;
   });
   const header = `${title.padEnd(40)}  cases    hit  guess     z early  late  grade  average trade`;
   return [header, ...rows, ''].join('\n');

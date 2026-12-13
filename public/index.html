@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wickcast</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1><img src="/icon.svg" alt="" width="28" height="28">Wickcast</h1>
+    <div class="markets" role="group" aria-label="Market">
+      <button type="button" data-market="gold">Gold</button>
+      <button type="button" data-market="bitcoin">Bitcoin</button>
+    </div>
+    <p class="quote"><strong id="price"></strong> <span id="market-status"></span></p>
+    <button type="button" id="alerts" aria-pressed="false">Alerts off</button>
+  </header>
+
+  <div class="timeframes" role="group" aria-label="Timeframe">
+    <button type="button" data-timeframe="auto"><b>Auto</b><span></span></button>
+    <button type="button" data-timeframe="15m"><b>15m</b><span></span></button>
+    <button type="button" data-timeframe="1h"><b>1H</b><span></span></button>
+    <button type="button" data-timeframe="4h"><b>4H</b><span></span></button>
+    <button type="button" data-timeframe="1d"><b>1D</b><span></span></button>
+    <button type="button" data-timeframe="1wk"><b>1W</b><span></span></button>
+  </div>
+
+  <p id="message" role="status" hidden></p>
+
+  <div id="content" hidden>
+    <main>
+      <section class="chart-area" aria-label="Price chart">
+        <div id="chart" role="img"></div>
+        <p id="legend" class="note"></p>
+        <p id="test-note" class="note"></p>
+      </section>
+      <aside id="panel" aria-label="What the patterns say"></aside>
+    </main>
+    <section class="gallery">
+      <h2>The 11 patterns it looks for</h2>
+      <ul id="gallery"></ul>
+    </section>
+  </div>
+</body>
+</html>

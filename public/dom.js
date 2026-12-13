@@ -1,0 +1,30 @@
+/**
+ * Creates an element. Properties starting with "aria-" or "data-" become attributes, the rest are set directly.
+ * Text children are inserted as text, never as HTML.
+ */
+export function element(tag, properties = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(properties)) {
+    const isAttribute = name.startsWith('aria-') || name.startsWith('data-') || name === 'role';
+    if (isAttribute) node.setAttribute(name, value);
+    else node[name] = value;
+  }
+  node.append(...children.filter((child) => child !== null));
+  return node;
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/** Creates a drawing from SVG path strings. It is decoration only, so screen readers skip it. */
+export function drawing(viewBox, className, ...paths) {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const path of paths) {
+    const node = document.createElementNS(SVG_NAMESPACE, 'path');
+    node.setAttribute('d', path);
+    svg.append(node);
+  }
+  return svg;
+}

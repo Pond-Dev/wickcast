@@ -38,7 +38,6 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
   return {
     timeframe,
     picks,
-    opposedBy: picks.find((pick) => pick.timeframe === timeframe)?.opposedBy ?? null,
     price: series.price,
     priceTime: series.priceTime,
     timezone: series.session.timezone,
