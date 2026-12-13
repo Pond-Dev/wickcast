@@ -39,6 +39,7 @@ export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoad
     timeframe,
     picks,
     price: series.price,
+    previousClose: previousDailyClose(analyses),
     priceTime: series.priceTime,
     timezone: series.session.timezone,
     market: describeMarket(series, now),
@@ -65,6 +66,15 @@ function analyse(series: Series): Analysis {
   const chart: Chart = { candles, atr: averageTrueRange(candles) };
   const reading = readChart(chart, trackPatterns(chart), candles.length - 1);
   return { series, chart, reading };
+}
+
+/** Yesterday's closing price, to show today's change. Null when the daily chart did not load. */
+function previousDailyClose(analyses: Analysis[]): number | null {
+  const daily = analyses.find(({ series }) => series.timeframe === '1d')?.series;
+  if (!daily) return null;
+  const isTodayStillOpen = daily.liveCandle !== null;
+  const previousDay = daily.candles.at(isTodayStillOpen ? -1 : -2);
+  return previousDay?.close ?? null;
 }
 
 function describeMarket({ session, timeframe, liveCandleCloses }: Series, now: number) {

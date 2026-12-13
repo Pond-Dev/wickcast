@@ -76,6 +76,24 @@ test('one timeframe that fails does not stop the others', async () => {
   assert.equal(answer.timeframe, '1d');
 });
 
+test("today's change is measured from the last daily close before today", async () => {
+  const closedDays = doubleTop.slice(0, 50);
+  const openDay: Candle = { ...doubleTop[50], close: 123 };
+  const whileTodayIsOpen = await forecast('1h', dailyDoubleTop(50, openDay), NOW);
+  const afterTodayClosed = await forecast('1h', dailyDoubleTop(50), NOW);
+  assert.equal(whileTodayIsOpen.previousClose, closedDays[49].close);
+  assert.equal(afterTodayClosed.previousClose, closedDays[48].close);
+});
+
+test("today's change is unknown without the daily chart", async () => {
+  const loadPrices: PriceLoader = async (timeframe) => {
+    if (timeframe === '1d') throw new DataError('down');
+    return toSeries(timeframe, quietCandles);
+  };
+  const answer = await forecast('1h', loadPrices, NOW);
+  assert.equal(answer.previousClose, null);
+});
+
 test('when every timeframe fails, the reason is passed on', async () => {
   const loadPrices: PriceLoader = async () => {
     throw new DataError('down');
