@@ -25,6 +25,8 @@ Then open http://localhost:4173.
 
 ## What the page shows
 
+The page is in Thai. Each pattern also shows its English name, so it can be looked up.
+
 - **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision.
 - **The answer**: up, down or not clear for the next 10 candles.
 - **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), confirmed, or too late to enter.
