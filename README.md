@@ -1,16 +1,36 @@
 # Wickcast
 
-Finds 11 classic chart patterns on forex, gold, stocks and crypto, says which way price may go next, and shows how often that call was right in the past.
+Finds 11 classic chart patterns on gold and Bitcoin, says which way price may go next, and shows how often that call was right in the past.
 
 It runs on your own computer, for one person. It never places orders.
 
-> **Status: in progress.** The pattern engine, price data and back-test are done. The server and web page come next.
+![Wickcast showing a cup and handle on the 1-hour Bitcoin chart](docs/screenshot.png)
 
-## What testing says so far
+## What testing says
 
-On 64 markets and about 950,000 candles (1 hour to 1 week), **no pattern has clearly beaten guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
+On 64 markets and about 920,000 candles (1 hour to 1 week), **no pattern clearly beat guessing**. Most calls land within a few points of what guessing scores. Trading costs are not included and would make results worse.
 
 Treat a call as an idea to check, not a signal to follow. This is not financial advice.
+
+## Start
+
+Needs [Node](https://nodejs.org) 24 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Then open http://localhost:4173.
+
+## What the page shows
+
+- **Auto** compares the 1-hour, 4-hour, daily and weekly charts and opens the one closest to a decision.
+- **The answer**: up, down or not clear for the next 10 candles.
+- **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), confirmed, or too late to enter.
+- **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
+- **The record** of that same call in the past, next to what guessing scores.
+- **Alerts** in the browser when a pattern on either market becomes waiting or confirmed. The page has to stay open.
 
 ## How a call is made
 
@@ -18,31 +38,27 @@ Treat a call as an idea to check, not a signal to follow. This is not financial 
 2. Wait for a candle to close past the pattern's line.
 3. Wait for two more candles to hold past it.
 4. Set the target from the pattern's height and the stop at the last swing.
-5. Compare with the record of the same pattern on the same timeframe.
 
 Every step uses only candles that had closed at that moment. A test replays random charts and fails if a later candle ever changes an earlier answer.
 
-The pattern rules follow [11 chart patterns you should know](https://www.forex.com/en/learn-trading/11-chart-patterns-you-should-know/). The exact thresholds are this project's own.
+The patterns follow [11 chart patterns you should know](https://www.forex.com/en/learn-trading/11-chart-patterns-you-should-know/). The exact thresholds are this project's own.
+
+## Good to know
+
+- Prices come from Yahoo Finance's unofficial chart service. It is meant for personal use and can stop working without notice.
+- Gold is the COMEX future (`GC=F`), because Yahoo has no spot gold price. It can differ from your broker's XAU/USD by some dollars.
+- The 15-minute chart works, but its patterns are not tested: Yahoo only keeps 60 days of it.
 
 ## Commands
 
-Needs Node 24 or newer.
-
 ```bash
-npm install
-npm test             # engine and statistics tests
+npm test             # everything, offline
 npm run typecheck
 npm run calibrate    # re-measure every pattern, writes data/stats.json
 ```
 
-## Layout
+Run `npm run calibrate` after changing anything in `src/engine`. The tests fail until the stored records match the rules again.
 
 How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 
-| Path | What it holds |
-|---|---|
-| `src/engine/detect.ts` | The rules for each pattern |
-| `src/engine/track.ts` | What happens after a pattern appears: breakout, confirmation, stop, target |
-| `src/engine/stats.ts` | Hit rates compared with guessing |
-| `src/data/yahoo.ts` | Prices from Yahoo Finance (unofficial, personal use) |
-| `scripts/calibrate.ts` | The back-test |
+Charts are drawn with [Lightweight Charts™](https://github.com/tradingview/lightweight-charts) by TradingView.

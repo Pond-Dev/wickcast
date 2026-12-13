@@ -1,56 +1,69 @@
 # Wickcast architecture
 
-Wickcast answers one question for a market you pick: **which way do its chart patterns point, and how often was that kind of call right before?**
+Wickcast answers one question about gold and Bitcoin: **which way do the chart patterns point, and how often was that kind of call right before?**
 
 It runs on one computer, for one person, and never places orders.
 
-> **Status: proposed.** The engine, price loading and back-test exist today. [The move](#getting-there) to the layout below has not started.
+## The parts
 
-## The shape
-
-Five modules. Arrows point at what a module is allowed to use, and they never point back.
+Arrows point at what a part is allowed to use. They never point back.
 
 ```mermaid
 flowchart TD
-  browser["Browser page<br/>draws, never decides"]
-  web["web<br/>HTTP on localhost, watchlist file"]
-  forecast["forecast<br/>picks the timeframe, builds the answer"]
-  market["market<br/>prices, sessions, search"]
-  engine["engine<br/>finds and follows the 11 patterns"]
-  evidence["evidence<br/>how often each call was right"]
-  calibrate["calibrate script<br/>back-test on 64 markets"]
+  page["public<br/>the page: draws, never decides"]
+  server["src/server.ts<br/>HTTP on this computer only"]
+  forecast["src/forecast<br/>picks the timeframe, explains each pattern"]
+  data["src/data<br/>prices and trading hours"]
+  engine["src/engine<br/>finds and follows the 11 patterns"]
+  calibrate["scripts/calibrate.ts<br/>back-test on 64 markets"]
   yahoo[("Yahoo Finance")]
   stats[("data/stats.json")]
 
-  browser --> web --> forecast
-  forecast --> market
+  page --> server --> forecast
+  server --> data
+  forecast --> data
   forecast --> engine
-  forecast --> evidence
-  market --> yahoo
-  evidence --> stats
-  calibrate --> market
+  forecast --> stats
+  data --> yahoo
+  calibrate --> data
   calibrate --> engine
-  calibrate --> evidence
+  calibrate --> stats
 ```
 
-| Module | The only things a caller needs | What it hides |
-|---|---|---|
-| `engine` | `read(candles)` | Swings, 11 pattern rules, duplicates, breakouts, stops, targets |
-| `market` | `series(symbol, timeframe)`, `search(text)` | Yahoo's quirks, retries, caching, trading hours, which candle is still open |
-| `evidence` | `recordOf(timeframe, call)`, `measure(samples)` | Sampling, comparison with guessing, grading, the file format |
-| `forecast` | `chart(symbol, timeframe)`, `scan(watchlist)` | Choosing a timeframe, ranking markets, combining the three modules above |
-| `web` | Four HTTP routes | Request checks, static files, saving the watchlist |
+| Part | What it hides from the others |
+|---|---|
+| `src/engine` | Swings, pattern rules, duplicates, breakouts, stops, targets, and the statistics on past calls |
+| `src/data` | Yahoo's quirks, retries, reuse of recent prices, trading hours, which candle is still open |
+| `src/forecast` | Choosing a timeframe, and turning a pattern into levels, a range of outcomes and a record |
+| `src/server.ts` | Request checks and the list of files that may be served |
+| `public` | Drawing. `wording.js` holds every sentence, so the text can be tested without a browser |
+
+## Inside the engine
+
+| File | Its one job |
+|---|---|
+| `indicators.ts` | Candle size (ATR), swing highs and lows, fitted lines and curves |
+| `patterns/` | One file per kind of pattern, with all its limits named at the top |
+| `detect.ts` | Runs every pattern rule and sorts what they find |
+| `follow.ts` | Follows each pattern to its breakout, confirmation and end |
+| `reading.ts` | Combines the open patterns into one answer |
+| `samples.ts` | Collects every past call and how it turned out |
+| `stats.ts` | Compares those calls with guessing and grades them |
+| `rules.ts` | A fingerprint of all the files above |
+
+Each rule is written once, for one direction. The opposite pattern is found by running the same rule on an upside-down chart. Adding a pattern takes one new file and one line in `detect.ts`.
 
 ## Rules that keep it honest
 
-These matter more than the folder names. Each one is guarded by a test.
+These matter more than the folder names. A test guards each of the first five.
 
-1. **No peeking.** An answer at candle *n* uses candles up to *n* and nothing later. The test replays random charts and compares.
-2. **Closed candles decide.** The candle still forming may be drawn and may show distance to a line. It never changes a pattern's state.
-3. **The engine is pure.** Candles in, reading out. No network, files or clock. The back-test and the live page therefore run the same code.
-4. **Evidence comes with every call.** A direction is never shown without its record, or a plain statement that there is none.
-5. **Evidence matches the rules that made it.** `stats.json` stores a fingerprint of the engine's rules. Change a rule without running `npm run calibrate` and the tests fail.
-6. **The browser draws, the server decides.** No trading rule lives in page code.
+1. **No peeking.** An answer at candle *n* uses candles up to *n* and nothing later.
+2. **Closed candles decide.** The candle still forming is drawn and can show that price is past a line. It never changes a pattern's state.
+3. **Every call comes with its record**, or with a plain statement that it was never tested.
+4. **Records match the rules that made them.** `stats.json` stores the fingerprint of the engine. Change the engine without running `npm run calibrate` and the tests fail.
+5. **"Better than guessing" has to hold twice:** clearly on the older 70% of history, and again on the newer 30%.
+6. **The engine is pure.** Candles in, reading out: no network and no clock. The back-test and the page run the same code.
+7. **The page draws, the server decides.** No trading rule lives in page code.
 
 ## Life of a pattern
 
@@ -59,119 +72,66 @@ stateDiagram-v2
   [*] --> Forming
   Forming --> Waiting: price within 1 ATR of the line
   Waiting --> Forming: price moves away
-  Forming --> Confirming: candle closes past the line
-  Waiting --> Confirming: candle closes past the line
+  Forming --> Confirming: a candle closes past the line
+  Waiting --> Confirming: a candle closes past the line
   Confirming --> Confirmed: 2 more candles hold
-  Confirming --> Cancelled: a candle closes back inside
-  Forming --> Cancelled: expired or broke the wrong way
-  Waiting --> Cancelled: expired or broke the wrong way
+  Confirming --> Ended: a candle closes back inside
+  Forming --> Ended: expired, or broke the wrong way
+  Waiting --> Ended: expired, or broke the wrong way
   Confirmed --> TooLate: half the move is done, or 5 candles pass
-  Confirmed --> Finished: target, stop or time limit
-  TooLate --> Finished: target, stop or time limit
+  Confirmed --> Ended: target, stop or time limit
+  TooLate --> Ended: target, stop or time limit
 ```
 
-ATR is the average size of a candle over the last 14. Staircases are the exception: they describe a trend and have no breakout, so they never ask for an entry.
+ATR is the average size of the last 14 candles. Staircases are the exception: they describe a trend and have no breakout, so they never ask for an entry.
 
-## One request, start to finish
+## One request
 
 ```mermaid
 sequenceDiagram
-  participant B as Browser
+  participant P as Page
+  participant S as server
   participant F as forecast
-  participant M as market
+  participant D as data
   participant E as engine
-  participant V as evidence
-  B->>F: chart("PTT.BK", auto)
-  F->>M: series for 1h, 4h, 1d, 1wk
-  M-->>F: closed candles, live candle, trading hours
-  F->>E: read(candles) for each timeframe
-  E-->>F: open patterns, direction, state
-  F->>V: recordOf(call) for each timeframe
-  V-->>F: hit rate, guessing rate, grade
-  F-->>B: best timeframe, its patterns, its record
+  P->>S: GET /api/forecast?market=gold&timeframe=auto
+  S->>F: forecast(auto, price loader, now)
+  F->>D: 1h, 4h, 1d and 1wk candles
+  D-->>F: closed candles, open candle, trading hours
+  F->>E: read each chart
+  E-->>F: open patterns and one answer per timeframe
+  F->>F: look up records, rank the timeframes
+  F-->>P: best timeframe, its patterns, levels and record
 ```
 
-Auto ranks timeframes by record first, then by how complete the pattern is. It marks a timeframe down when the next larger one points the other way.
+Auto ranks a timeframe by the record of its pattern first, then by how close the pattern is to a decision. It marks a timeframe down when the next larger one points the other way.
 
-## Interfaces
-
-```ts
-// engine
-function read(candles: Candle[]): Reading;
-
-interface Reading {
-  dir: -1 | 0 | 1;        // 0 = no pattern, or patterns disagree
-  open: OpenPattern[];    // strongest first: name, dir, state, line, target, stop, outline
-  past: FinishedCall[];
-}
-
-// market: Yahoo for live use, recorded files for tests and the back-test
-interface Market {
-  series(symbol: string, timeframe: Timeframe): Promise<Series>;
-  search(text: string): Promise<Found[]>;
-}
-
-// evidence
-interface Evidence {
-  recordOf(timeframe: Timeframe, call: Call): TrackRecord | null;   // null = never tested
-}
-
-// forecast: everything it needs is handed in, so tests run offline at any chosen time
-function createForecaster(needs: { market: Market; evidence: Evidence; now: () => number }): {
-  chart(symbol: string, timeframe: Timeframe | 'auto'): Promise<Forecast>;
-  scan(list: Watched[]): Promise<Ranked[]>;
-};
-```
-
-Inside `engine`, every pattern is one file that exports one function, `(chart) => Setup[]`. Bearish versions run the same rule on an upside-down chart, so each rule is written once. Adding a pattern is one new file and one line in a list.
-
-## Folders
-
-```text
-src/
-  engine/      index.ts, chart.ts, follow.ts, patterns/ (one file per pattern)
-  market/      index.ts, yahoo.ts, recorded.ts, calendar.ts
-  evidence/    index.ts, measure.ts
-  forecast/    index.ts, timeframe.ts
-  web/         server.ts, watchlist.ts
-public/        the page: app.js, chart.js, style.css
-scripts/       calibrate.ts
-data/          stats.json
-test/          mirrors src/, plus rules.test.ts for the rules above
-```
+The page asks again every minute. Alerts compare each look with the one before.
 
 ## When something goes wrong
 
 | Case | What you see |
 |---|---|
-| Yahoo is down or blocks us | Last good prices, marked with their time |
-| One timeframe fails | The others still answer |
-| Unknown symbol | A plain error, and nothing is added to the watchlist |
-| Too little history (15m) | The pattern, marked "not tested" |
-| Market closed | Last reading, and when trading starts again |
+| Yahoo is down or blocks us | The last good prices, with their time |
+| Yahoo never answered yet | The reason, and another try every minute |
+| One timeframe fails | The others still answer, and that one says "No prices" |
+| The server was stopped | The last answer stays, with a message |
+| The market is closed | The last reading, and when trading starts again |
 
-## Privacy and safety
+## Safety
 
 - The server listens on `127.0.0.1` only and refuses requests for any other host name.
 - It serves a fixed list of files, so no request can reach the rest of the disk.
-- The watchlist lives in `.local/`, which git ignores. This repository is public; what you watch is not.
+- Page text is inserted as text, never as HTML, and the browser may only load files from this server.
 
 ## Decisions
 
 | Chosen | Instead of | Why |
 |---|---|---|
 | Rules | A trained model | The 11 patterns are geometry, and a rule can be checked by eye |
-| A JSON file for evidence | A database | Written by one script, read once at start |
+| TypeScript run directly by Node | A build step | Nothing to compile or configure |
+| A JSON file for records | A database | Written by one script, read once at start |
 | Plain page code | React | One screen and little state |
 | The page asks every minute | A push connection | One user, and patterns only change when a candle closes |
 | Alerts from the open page | A background service | Nothing to install. The cost: no alerts while the page is closed |
-
-## Getting there
-
-Each step leaves the tests passing and is its own commit.
-
-1. **Split the engine** into one file per pattern behind `read()`.
-2. **Split `market`** so Yahoo and recorded prices fit the same interface.
-3. **Move statistics** to `evidence`, with the rules fingerprint.
-4. **Build `forecast`** from today's `answer.ts`, tested offline.
-5. **Build the page** on top.
+| No daily forex candles in the back-test | All 64 markets on every timeframe | Yahoo's daily forex close is really the price at the start of the day |
