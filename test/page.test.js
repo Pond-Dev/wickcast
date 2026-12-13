@@ -8,6 +8,7 @@ import {
   describeChecks,
   describeEvidence,
   describeLevels,
+  describeOpenPatterns,
   describePhase,
   describePick,
   describeTest,
@@ -186,6 +187,16 @@ test('a timeframe is summed up in a few words', () => {
   assert.deepEqual(describePick({ direction: -1, phase: 'confirmed', hasConflict: false }), { text: '▼ ถึงจุดเข้า', tone: 'entry-down' });
   assert.deepEqual(describePick({ direction: 0, phase: 'none', hasConflict: false }), { text: 'ไม่พบ pattern', tone: 'unclear' });
   assert.deepEqual(describePick({ direction: 0, phase: 'waiting', hasConflict: true }), { text: 'ไม่ชัดเจน', tone: 'unclear' });
+});
+
+test('every open pattern is listed with its own state', () => {
+  const patterns = [confirmedPattern, { ...waitingPattern, name: 'Cup and handle', phase: 'forming', direction: 1 }];
+  assert.deepEqual(describeOpenPatterns(patterns, { hasConflict: false }), [
+    { title: 'Double top pattern', text: '▼ ถึงจุดเข้า', tone: 'entry-down' },
+    { title: 'Cup and handle pattern', text: '▲ กำลังก่อตัว', tone: 'unclear' },
+  ]);
+  const tonesInConflict = describeOpenPatterns(patterns, { hasConflict: true }).map(({ tone }) => tone);
+  assert.deepEqual(tonesInConflict, ['unclear', 'unclear']);
 });
 
 test('changes always show their sign', () => {

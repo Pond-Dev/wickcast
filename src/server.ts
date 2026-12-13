@@ -35,7 +35,7 @@ const FILES: Record<string, string> = {
   '/dom.js': 'public/dom.js',
   '/format.js': 'public/format.js',
   '/legend.js': 'public/legend.js',
-  '/pattern-toolbar.js': 'public/pattern-toolbar.js',
+  '/pattern-list.js': 'public/pattern-list.js',
   '/verdict.js': 'public/verdict.js',
   '/watchlist.js': 'public/watchlist.js',
   '/wording.js': 'public/wording.js',

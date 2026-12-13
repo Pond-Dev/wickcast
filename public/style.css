@@ -6,7 +6,6 @@
   --paper: #ffffff;
   --ink: #0f0f0f;
   --soft: #6a6a6a;
-  --faint: #a6a6a6;
   --line: #ebebeb;
   --hover: #f2f2f2;
   --pattern: #2962ff;
@@ -32,8 +31,8 @@
 /* White areas on a grey ground. The gaps between them are the dividing lines. */
 body {
   display: grid;
-  grid-template: 40px minmax(0, 1fr) / 56px minmax(0, 1fr) clamp(360px, 19vw, 380px);
-  grid-template-areas: 'header header header' 'toolbar chart panel';
+  grid-template: 40px minmax(0, 1fr) / minmax(0, 1fr) clamp(360px, 19vw, 380px);
+  grid-template-areas: 'header header' 'chart panel';
   gap: 4px;
   height: 100dvh;
   background: var(--line);
@@ -41,7 +40,7 @@ body {
   font: 400 14px/1.45 'Thai', -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
   font-variant-numeric: tabular-nums;
 }
-header, .toolbar, main, aside { background: var(--paper); }
+header, main, aside { background: var(--paper); }
 
 ul, ol { padding: 0; list-style: none; }
 h2 { font-size: 14px; font-weight: 700; }
@@ -71,29 +70,6 @@ h1 { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-r
 #alerts { height: 28px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; white-space: nowrap; }
 #alerts[aria-pressed='true'] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 
-/* Left bar: the patterns, with their names on hover. */
-.toolbar { grid-area: toolbar; padding: 6px 4px; }
-#pattern-toolbar { display: flex; flex-direction: column; gap: 4px; }
-.tool { position: relative; display: grid; place-items: center; width: 48px; height: 40px; color: var(--faint); }
-.tool:disabled { cursor: default; }
-.tool.found { color: var(--pattern); }
-.tool.found[aria-pressed='true'] { background: var(--pattern-tint); }
-.tool:hover::after, .tool:focus-visible::after {
-  content: attr(aria-label);
-  position: absolute;
-  z-index: 2;
-  left: calc(100% + 8px);
-  padding: 5px 10px;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.glyph { width: 38px; fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
-.glyph.mirrored { transform: scaleY(-1); }
-.glyph path:first-child { stroke-width: 2; opacity: 0.6; }
-
 /* Chart */
 main { grid-area: chart; position: relative; display: flex; flex-direction: column; min-width: 0; }
 /* Floats above the chart, so that nothing moves when it comes and goes. */
@@ -122,7 +98,7 @@ aside .watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px
 .columns :first-child { grid-column: 1 / 3; text-align: left; }
 .market { width: 100%; height: 36px; border-radius: 0; white-space: nowrap; }
 .market strong { font-weight: 400; text-align: left; }
-.market[aria-pressed='true'] { background: var(--pattern-tint); }
+.market[aria-pressed='true'], .open-pattern[aria-pressed='true'] { background: var(--pattern-tint); }
 .no-numbers { grid-column: 3 / -1; color: var(--soft); }
 .coin { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); color: var(--paper); font-size: 11px; font-weight: 700; }
 .coin.bitcoin { background: var(--bitcoin); }
@@ -149,7 +125,10 @@ aside .watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px
 .entry-up { background: var(--up-text); }
 .entry-down { background: var(--down-text); }
 .entry-up .reached, .entry-down .reached { border-color: currentColor; }
-:is(.timeframes, .market) :is(.entry-up, .entry-down) { padding: 1px 6px; border-radius: 4px; color: var(--paper); }
+:is(.timeframes, .market, .open-pattern) :is(.entry-up, .entry-down) { padding: 1px 6px; border-radius: 4px; color: var(--paper); }
+
+/* The rows reach both edges of the panel, like those of the watchlist. */
+.open-pattern { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 2 * var(--side)); height: 36px; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side); border-radius: 0; white-space: nowrap; }
 
 #details section { display: grid; gap: 6px; }
 #details section:last-child { border-bottom: 0; }
@@ -182,7 +161,7 @@ dd { margin: 0; text-align: right; white-space: nowrap; }
 
 /* Narrow screens: one column that scrolls. The watchlist comes first, because it switches the market. */
 @media (max-width: 980px) {
-  body { grid-template: auto auto 60dvh auto auto / minmax(0, 1fr); grid-template-areas: 'header' 'watchlist' 'chart' 'toolbar' 'answer'; height: auto; }
+  body { grid-template: auto auto 60dvh auto / minmax(0, 1fr); grid-template-areas: 'header' 'watchlist' 'chart' 'answer'; height: auto; }
   header { flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; }
   h1 { border: 0; }
   .timeframes { display: grid; flex: 1 0 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); order: 1; }
@@ -190,13 +169,9 @@ dd { margin: 0; text-align: right; white-space: nowrap; }
   .timeframes button { padding: 0; }
   .timeframes [data-timeframe='auto'] { grid-column: 1 / -1; }
   #alerts { border-radius: 22px; }
-  .toolbar { padding: 4px; overflow-x: auto; }
-  #pattern-toolbar { flex-direction: row; }
-  .tool { width: 52px; height: 44px; }
-  .tool:hover::after, .tool:focus-visible::after { content: none; }
   aside { display: contents; }
   .watchlist { grid-area: watchlist; }
-  .market { height: 44px; }
+  .market, .open-pattern { height: 44px; }
   aside .answer { grid-area: answer; }
   .watchlist, aside .answer { background: var(--paper); }
 }

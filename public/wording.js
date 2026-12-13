@@ -39,6 +39,15 @@ export function describePick(pick) {
   return { text: hasConflict ? 'ไม่ชัดเจน' : ARROWS[direction] + PHASE_WORDS[phase], tone: entryTone(pick) };
 }
 
+/** The name and state of every open pattern. While they disagree the answer is to wait, so none of them is coloured. */
+export function describeOpenPatterns(patterns, { hasConflict }) {
+  return patterns.map(({ name, direction, phase }) => ({
+    title: patternTitle(name),
+    text: ARROWS[direction] + PHASE_WORDS[phase],
+    tone: entryTone({ direction, phase, hasConflict }),
+  }));
+}
+
 /** Green and red are kept for an entry that is open right now, so that nothing else looks like one. */
 const entryTone = (reading) => (isEntryOpen(reading) ? `entry-${TONES[reading.direction]}` : TONES[0]);
 

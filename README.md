@@ -34,7 +34,7 @@ The page is in Thai. The patterns keep their English names, so they can be looke
 - **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
 - **The record** of that same call in the past, next to what guessing scores.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
-- **The 11 patterns** in the bar on the left. The blue ones are on the chart now, and a click shows one.
+- **The open patterns**, listed with their states when a chart has more than one. A click shows that one on the chart.
 - **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens, on the timeframes that Auto compares. The page has to stay open.
 
 ## How a call is made

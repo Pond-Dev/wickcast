@@ -3,7 +3,7 @@ import { createPriceChart } from './chart.js';
 import { renderDetails } from './details.js';
 import { MARKET_NAMES, MARKET_SOURCES, TIMEFRAME_LABELS, formatMoment, formatPrice } from './format.js';
 import { renderCandleValues } from './legend.js';
-import { renderPatternToolbar } from './pattern-toolbar.js';
+import { renderPatternList } from './pattern-list.js';
 import { renderVerdict } from './verdict.js';
 import { renderWatchlist } from './watchlist.js';
 import { PHASE_WORDS, describeChange, describePick, describeTest, describeVerdict, patternTitle } from './wording.js';
@@ -12,7 +12,6 @@ const REFRESH_MS = 60_000;
 
 const page = {
   alerts: document.getElementById('alerts'),
-  patternToolbar: document.getElementById('pattern-toolbar'),
   message: document.getElementById('message'),
   chart: document.getElementById('chart'),
   chartName: document.getElementById('chart-name'),
@@ -26,6 +25,7 @@ const page = {
   change: document.getElementById('change'),
   marketStatus: document.getElementById('market-status'),
   verdict: document.getElementById('verdict'),
+  patternList: document.getElementById('pattern-list'),
   details: document.getElementById('details'),
   timeframeButtons: [...document.querySelectorAll('[data-timeframe]')],
 };
@@ -133,10 +133,10 @@ function render() {
   document.body.dataset.answer = 'current';
 
   renderTimeframes();
-  renderPatternToolbar(page.patternToolbar, answer.patterns, pattern, choosePattern);
   renderChart(answer, pattern, marketName);
   renderQuote(answer);
   renderVerdict(page.verdict, answer);
+  renderPatternList(page.patternList, answer, pattern, choosePattern);
   renderDetails(page.details, { answer, pattern, marketName, now: Date.now() / 1000 });
   page.testNote.textContent = describeTest(answer.tested);
   document.title = `${marketName} ${formatPrice(answer.price)}: ${describeVerdict(answer).word} | Wickcast`;
