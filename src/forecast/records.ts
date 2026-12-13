@@ -27,7 +27,6 @@ const STAGE_OF_PHASE: Record<Phase, Stage> = {
   trend: 'forming',
   confirming: 'breakout',
   confirmed: 'confirmed',
-  late: 'confirmed',
 };
 
 const storedRecords: StoredRecords = JSON.parse(readFileSync(new URL('../../data/stats.json', import.meta.url), 'utf8'));

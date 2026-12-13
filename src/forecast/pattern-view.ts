@@ -104,12 +104,10 @@ function planTrade({ setup, progress }: TrackedPattern, price: number, nextIndex
 
   const { direction } = setup;
   const linePrice = nextBreakout(setup, nextIndex, price)?.price ?? null;
-  if (direction === 0) return { linePrice, target: null, stop: null, reward: null };
+  // Without a direction or a line to break, there is no trade to plan.
+  if (direction === 0 || linePrice === null) return { linePrice, target: null, stop: null, reward: null };
 
   const stop = direction > 0 ? setup.stopIfUp : setup.stopIfDown;
-  const hasTarget = linePrice !== null && setup.height > 0;
-  if (!hasTarget) return { linePrice, target: null, stop, reward: null };
-
   const target = linePrice + direction * setup.height;
   return { linePrice, target, stop, reward: rewardPerRisk(linePrice, target, stop, direction) };
 }
@@ -148,7 +146,7 @@ function outcomeRange(chart: Chart, active: ActivePattern, record: PatternRecord
 
 /** The candle at which the pattern reached its current phase, and so the one its record is measured from. */
 function callIndexOf({ phase, tracked: { setup, progress } }: ActivePattern): number {
-  if (phase === 'confirmed' || phase === 'late') return progress.confirmedIndex!;
+  if (phase === 'confirmed') return progress.confirmedIndex!;
   if (phase === 'confirming') return progress.breakoutIndex!;
   return setup.readyIndex;
 }

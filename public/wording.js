@@ -10,7 +10,6 @@ export const PHASE_WORDS = {
   waiting: 'รอทะลุ',
   confirming: 'รอยืนยัน',
   confirmed: 'ถึงจุดเข้า',
-  late: 'เลยจุดเข้า',
   trend: 'แนวโน้ม',
   none: 'ไม่พบ pattern',
 };
@@ -18,7 +17,6 @@ export const PHASE_WORDS = {
 const NO_ENTRY = 'ไม่มีจุดเข้า';
 const ENTRY_AHEAD = 'ยังไม่ถึงจุดเข้า';
 export const ENTRY_OPEN = 'ถึงจุดเข้าแล้ว';
-const ENTRY_MISSED = 'เลยจุดเข้าแล้ว';
 const NOT_TESTED = 'ยังไม่มีผลทดสอบ';
 
 /** Patterns keep their English names, the ones that articles and videos about them use. */
@@ -91,7 +89,6 @@ export function describeVerdict({ reading, patterns, leadIndex }) {
 /** The answer to "is this the moment to enter?". */
 function describeEntry({ phase, direction }) {
   if (phase === 'confirmed') return `${ENTRY_OPEN} ${ARROWS[direction]}${DIRECTION_WORDS[direction]}`;
-  if (phase === 'late') return ENTRY_MISSED;
   if (phase === 'trend') return NO_ENTRY;
   return ENTRY_AHEAD;
 }
@@ -106,8 +103,6 @@ function describeAdvice(pattern) {
       return `ทะลุแล้ว รอ${closePastLine(pattern)} อีก ${countOf(CONFIRM_CANDLES - candlesHeld, 'แท่ง')}`;
     case 'confirmed':
       return `ยืนยันครบ ${CONFIRM_CANDLES} แท่งแล้ว`;
-    case 'late':
-      return 'ไม่ทันแล้ว รอ pattern ใหม่';
     case 'trend':
       return 'เป็นแค่แนวโน้ม ไม่มี Breakout ให้รอ';
   }

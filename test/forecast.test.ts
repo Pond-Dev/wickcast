@@ -121,22 +121,30 @@ test('every timeframe has its own state, and Auto only takes the larger ones', a
   assert.ok(AUTO_TIMEFRAMES.includes(answer.timeframe), answer.timeframe);
 });
 
-test('an entry closes as soon as price leaves it, without waiting for the candle to close', async () => {
+test('a pattern is gone as soon as price leaves its entry, without waiting for the candle to close', async () => {
   const closedCount = breakoutIndex + 3;
   const { linePrice, target, stop } = (await forecast('4h', doubleTopOn4h(closedCount), NOW)).patterns[0];
   const phaseWhile = async (high: number, low: number, close: number) => {
     const openCandle = { time: 0, open: linePrice!, high, low, close, volume: 1 };
     const { reading, patterns, picks } = await forecast('4h', doubleTopOn4h(closedCount, openCandle), NOW);
-    assert.equal(patterns[0].phase, reading.phase);
+    assert.equal(patterns[0]?.phase ?? 'none', reading.phase);
     assert.equal(picks.find(({ timeframe }) => timeframe === '4h')!.phase, reading.phase);
     return reading.phase;
   };
   const priceOnTheWay = (share: number) => linePrice! + share * (target! - linePrice!);
   assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.4), priceOnTheWay(0.4)), 'confirmed');
-  assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.6), priceOnTheWay(0.6)), 'late', 'ran past halfway');
+  assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.6), priceOnTheWay(0.6)), 'none', 'ran past halfway');
   assert.equal(await phaseWhile(linePrice!, priceOnTheWay(0.6), priceOnTheWay(0.4)), 'confirmed', 'came back in time');
-  assert.equal(await phaseWhile(stop!, linePrice!, linePrice!), 'late', 'touched the stop');
-  assert.equal(await phaseWhile(linePrice!, target!, linePrice!), 'late', 'touched the target');
+  assert.equal(await phaseWhile(stop!, linePrice!, linePrice!), 'none', 'touched the stop');
+  assert.equal(await phaseWhile(linePrice!, target!, linePrice!), 'none', 'touched the target');
+});
+
+test('a trend has no entry, so it gets no stop and no target', async () => {
+  const risingStairs = drawCandles([[0, 50], [20, 70], [30, 60], [50, 85], [60, 74], [80, 100], [90, 88], [97, 95]]);
+  const { patterns } = await forecast('4h', async (timeframe) => toSeries(timeframe, risingStairs), NOW);
+  const trend = patterns.find(({ phase }) => phase === 'trend')!;
+  assert.equal(trend.name, 'Ascending staircase');
+  assert.deepEqual([trend.linePrice, trend.target, trend.stop], [null, null, null]);
 });
 
 test('a pattern keeps its id when new candles arrive', async () => {

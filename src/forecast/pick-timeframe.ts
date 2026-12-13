@@ -5,7 +5,7 @@ import type { Direction, Phase } from '../engine/types.ts';
 import { recordOf } from './records.ts';
 
 /** The closer a pattern is to a decision, the more its timeframe is worth showing. */
-const PHASE_POINTS: Record<Phase | 'none', number> = { confirmed: 5, confirming: 4, waiting: 3, forming: 2, late: 1.2, trend: 1, none: 0 };
+const PHASE_POINTS: Record<Phase | 'none', number> = { confirmed: 5, confirming: 4, waiting: 3, forming: 2, trend: 1, none: 0 };
 /** A proven record outranks any phase. A proven bad one sinks it. */
 const GRADE_POINTS: Record<Grade, number> = { better: 10, same: 0, few: -0.3, worse: -2.5 };
 const EDGE_POINTS = 10;

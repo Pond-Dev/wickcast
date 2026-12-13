@@ -167,6 +167,35 @@ test('a breakout is confirmed only after two more closes', () => {
   assert.ok(target! < breakoutPrice!, 'the target of a sell is below');
 });
 
+test('a pattern drops out of the reading once its entry is missed', () => {
+  const { pattern, untilBreakout, breakoutPrice } = doubleTopAtBreakout();
+  const { confirmedIndex, target } = pattern.progress;
+  const readAfter = (price: number, candleCount: number, others: TrackedPattern[] = []) => {
+    const quietCandle = { open: price, high: price, low: price, close: price };
+    let candles = untilBreakout;
+    for (let i = 0; i < candleCount; i++) candles = [...candles, nextCandle(candles, quietCandle)];
+    const chart = toChart(candles);
+    const followed = { ...pattern, progress: followSetup(pattern.setup, chart) };
+    assert.ok(isOpenAt(followed, candles.length - 1), 'the trade itself still runs');
+    return readChart(chart, [followed, ...others], candles.length - 1);
+  };
+  const priceOnTheWay = (share: number) => breakoutPrice + share * (target! - breakoutPrice);
+  assert.equal(confirmedIndex, untilBreakout.length + 1);
+  assert.equal(readAfter(priceOnTheWay(0.4), 2).phase, 'confirmed');
+  assert.equal(readAfter(priceOnTheWay(0.4), 7).phase, 'confirmed', 'five candles after the confirmation');
+  assert.equal(readAfter(priceOnTheWay(0.4), 8).phase, 'none', 'six candles after the confirmation');
+  assert.equal(readAfter(priceOnTheWay(0.6), 2).phase, 'none', 'past halfway');
+
+  const risingStairs: TrackedPattern = {
+    ...pattern,
+    setup: { ...pattern.setup, pattern: 'staircase', direction: 1 },
+    progress: { ...pattern.progress, direction: 1, breakoutIndex: null, confirmedIndex: null, endIndex: null },
+  };
+  const { direction, hasConflict } = readAfter(priceOnTheWay(0.6), 2, [risingStairs]);
+  assert.equal(direction, 1);
+  assert.equal(hasConflict, false, 'a missed pattern has no say');
+});
+
 test('a close back inside right after the breakout cancels it', () => {
   const { pattern, untilBreakout, breakoutPrice } = doubleTopAtBreakout();
   const backInside = nextCandle(untilBreakout, {

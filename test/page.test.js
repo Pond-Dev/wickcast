@@ -67,14 +67,13 @@ test('the big answer says whether the entry is open', () => {
   assert.equal(atPhase('confirming'), 'ยังไม่ถึงจุดเข้า');
   assert.equal(atPhase('confirmed'), 'ถึงจุดเข้าแล้ว ▼ ลง');
   assert.equal(wordOf({ ...confirmedPattern, direction: 1 }), 'ถึงจุดเข้าแล้ว ▲ ขึ้น');
-  assert.equal(atPhase('late'), 'เลยจุดเข้าแล้ว');
   assert.equal(atPhase('trend'), 'ไม่มีจุดเข้า');
   assert.equal(wordOf(null), 'ไม่มีจุดเข้า');
 });
 
 test('only an open entry is coloured', () => {
   const toneOf = (pattern, reading) => describeVerdict(answerWith(pattern, reading)).tone;
-  for (const phase of ['forming', 'waiting', 'confirming', 'late', 'trend']) {
+  for (const phase of ['forming', 'waiting', 'confirming', 'trend']) {
     assert.equal(toneOf({ ...confirmedPattern, phase }), 'unclear', phase);
   }
   assert.equal(toneOf(confirmedPattern), 'entry-down');
@@ -96,7 +95,6 @@ test('the advice names the close to wait for', () => {
 test('the advice says when there is nothing left to wait for', () => {
   const adviceOn = (pattern) => describeVerdict(answerWith(pattern)).advice;
   assert.equal(adviceOn(confirmedPattern), 'ยืนยันครบ 2 แท่งแล้ว');
-  assert.equal(adviceOn({ ...confirmedPattern, phase: 'late' }), 'ไม่ทันแล้ว รอ pattern ใหม่');
   assert.equal(adviceOn({ ...waitingPattern, phase: 'trend', linePrice: null }), 'เป็นแค่แนวโน้ม ไม่มี Breakout ให้รอ');
   assert.equal(adviceOn(null), 'ไม่มี pattern ในกราฟนี้');
 });

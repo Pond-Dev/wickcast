@@ -102,4 +102,4 @@ export interface TrackedPattern {
 }
 
 /** Where an open pattern stands. `trend` is for staircases, which have no breakout to wait for. */
-export type Phase = 'forming' | 'waiting' | 'confirming' | 'confirmed' | 'late' | 'trend';
+export type Phase = 'forming' | 'waiting' | 'confirming' | 'confirmed' | 'trend';
