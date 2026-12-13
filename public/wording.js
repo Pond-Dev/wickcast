@@ -9,11 +9,16 @@ export const PHASE_WORDS = {
   forming: 'กำลังก่อตัว',
   waiting: 'รอทะลุ',
   confirming: 'รอยืนยัน',
-  confirmed: 'ยืนยันแล้ว',
-  late: 'สายไปแล้ว',
+  confirmed: 'ถึงจุดเข้า',
+  late: 'เลยจุดเข้า',
   trend: 'แนวโน้ม',
   none: 'ไม่พบรูปแบบ',
 };
+
+const NO_ENTRY = 'ไม่มีจุดเข้า';
+const ENTRY_AHEAD = 'ยังไม่ถึงจุดเข้า';
+export const ENTRY_OPEN = 'ถึงจุดเข้าแล้ว';
+const ENTRY_MISSED = 'เลยจุดเข้าแล้ว';
 
 /** The engine knows patterns by their English names, and so do the stored records. Only the page translates them. */
 export const PATTERN_NAMES = {
@@ -40,10 +45,15 @@ const ARROWS = { 1: '▲ ', 0: '', '-1': '▼ ' };
 export const TONES = { 1: 'up', 0: 'unclear', '-1': 'down' };
 
 /** The state of one timeframe in a few words, such as "▼ รอทะลุ". */
-export function describePick({ direction, phase, hasConflict }) {
-  if (hasConflict) return { text: 'ไม่ชัดเจน', tone: TONES[0] };
-  return { text: ARROWS[direction] + PHASE_WORDS[phase], tone: TONES[direction] };
+export function describePick(pick) {
+  const { direction, phase, hasConflict } = pick;
+  return { text: hasConflict ? 'ไม่ชัดเจน' : ARROWS[direction] + PHASE_WORDS[phase], tone: entryTone(pick) };
 }
+
+/** Green and red are kept for an entry that is open right now, so that nothing else looks like one. */
+const entryTone = (reading) => (isEntryOpen(reading) ? `entry-${TONES[reading.direction]}` : TONES[0]);
+
+const isEntryOpen = ({ phase, hasConflict }) => phase === 'confirmed' && !hasConflict;
 
 /** How far a price moved from an earlier one, in money and in percent. */
 export function describeChange(price, earlierPrice) {
@@ -70,19 +80,41 @@ export function describeCandle({ open, high, low, close, volume }, previous) {
   return { prices, volume: volumeText, tone: close >= open ? 'up' : 'down' };
 }
 
-/** The big answer. `steps` is empty when there is no breakout to wait for, and `keyPrice` null when no price decides. */
-export function describeVerdict({ reading, horizon, patterns, leadIndex }) {
-  const period = `${horizon.candles} แท่งถัดไป (ประมาณ ${formatDuration(horizon.seconds)})`;
-  const withoutLead = { period, steps: [], keyPrice: null };
+/**
+ * Whether this is the moment to enter, and at what prices. `outlook` is null when no direction is clear.
+ * `prices` and `steps` are empty when there is nothing to wait for.
+ */
+export function describeVerdict({ reading, horizon, price, patterns, leadIndex }) {
+  const tone = entryTone(reading);
+  const withoutLead = { tone, outlook: null, prices: [], steps: [] };
   if (reading.phase === 'none') {
-    return { ...withoutLead, word: 'ไม่พบรูปแบบ', action: 'ยังไม่มีอะไรให้รอ', reason: 'ตอนนี้กราฟนี้ไม่มีรูปแบบไหนเลยใน 11 แบบ' };
+    return { ...withoutLead, word: NO_ENTRY, action: 'ยังไม่มีอะไรให้รอ', reason: 'ตอนนี้กราฟนี้ไม่มีรูปแบบไหนเลยใน 11 แบบ' };
   }
   if (reading.hasConflict) {
-    return { ...withoutLead, word: 'ไม่ชัดเจน', action: 'รอก่อน', reason: 'รูปแบบที่เจอชี้ไปคนละทาง' };
+    return { ...withoutLead, word: ENTRY_AHEAD, action: 'รอก่อน', reason: 'รูปแบบที่เจอชี้ไปคนละทาง' };
   }
   const lead = patterns[leadIndex];
-  const word = reading.direction === 0 ? 'ไม่ชัดเจน' : DIRECTION_WORDS[reading.direction];
-  return { period, word, steps: describeSteps(lead), keyPrice: describeKeyPrice(lead), ...describePhase(lead) };
+  return {
+    tone,
+    word: describeEntry(lead),
+    outlook: describeOutlook(lead.direction, horizon),
+    prices: describeEntryPrices(lead, price),
+    steps: describeSteps(lead),
+    ...describePhase(lead),
+  };
+}
+
+/** The answer to "is this the moment to enter?". */
+function describeEntry({ phase, direction }) {
+  if (phase === 'confirmed') return `${ENTRY_OPEN} ${ARROWS[direction]}${DIRECTION_WORDS[direction]}`;
+  if (phase === 'late') return ENTRY_MISSED;
+  if (phase === 'trend') return NO_ENTRY;
+  return ENTRY_AHEAD;
+}
+
+function describeOutlook(direction, { candles, seconds }) {
+  if (direction === 0) return null;
+  return `รูปแบบชี้${DIRECTION_WORDS[direction]}ใน ${candles} แท่งถัดไป (ประมาณ ${formatDuration(seconds)})`;
 }
 
 /** How far a pattern has come on its way from forming to confirmed. */
@@ -98,22 +130,33 @@ function describeSteps({ phase, candlesHeld }) {
   });
 }
 
-/** The one price that decides what happens next. */
-function describeKeyPrice({ phase, direction, linePrice, stop }) {
-  if (direction === 0) return null;
+/** The price to wait for, or everything an open entry needs. */
+function describeEntryPrices({ phase, direction, linePrice, target, stop }, price) {
+  if (direction === 0) return [];
   const side = direction > 0 ? 'เหนือ' : 'ใต้';
-  const wrongMove = direction > 0 ? 'ลงต่ำกว่า' : 'ขึ้นเกิน';
-  if (phase === 'forming' || phase === 'waiting') return { label: `ต้องปิด${side}`, value: formatPrice(linePrice) };
-  if (phase === 'confirming') return { label: `ต้องอยู่${side}`, value: formatPrice(linePrice) };
-  if (stop !== null) return { label: `ผิดทางถ้า${wrongMove}`, value: formatPrice(stop) };
-  return null;
+  switch (phase) {
+    case 'forming':
+    case 'waiting':
+      return [{ label: `ต้องปิด${side}`, value: formatPrice(linePrice) }];
+    case 'confirming':
+      return [{ label: `ต้องอยู่${side}`, value: formatPrice(linePrice) }];
+    case 'confirmed':
+      return [
+        { label: 'ราคาตอนนี้', value: formatPrice(price) },
+        { label: 'เป้าหมาย', value: formatPrice(target) },
+        { label: 'ตัดขาดทุน', value: formatPrice(stop) },
+      ];
+    default:
+      return [];
+  }
 }
 
 /** What a pattern's phase means for someone watching it. */
 export function describePhase(pattern) {
-  const { phase, direction, candlesHeld } = pattern;
+  const { phase, direction, candlesHeld, record } = pattern;
   const name = PATTERN_NAMES[pattern.name];
   const closesLeft = CONFIRM_CANDLES - candlesHeld;
+  const pastResult = record ? ` สัญญาณแบบนี้${GRADE_SENTENCES[record.grade]}` : '';
   const eitherWay = direction === 0 ? ' อาจทะลุขึ้นหรือลงก็ได้' : '';
   switch (phase) {
     case 'forming':
@@ -126,9 +169,13 @@ export function describePhase(pattern) {
         reason: `ราคาต้องปิดเลยเส้นของ${name}ให้ครบก่อน`,
       };
     case 'confirmed':
-      return { action: 'ยืนยันแล้ว', reason: `ราคาทะลุเส้นของ${name}และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน` };
+      return {
+        action: 'ยืนยันแล้ว',
+        // "Enter now" must not hide how little such a call was worth in the past.
+        reason: `ราคาทะลุเส้นของ${name}และไม่กลับเข้ามา ${CONFIRM_CANDLES} แท่งติดกัน${pastResult}`,
+      };
     case 'late':
-      return { action: 'เลยจังหวะเข้าแล้ว', reason: `${name}ยืนยันไปเกิน 5 แท่งแล้ว หรือราคาวิ่งไปแล้วครึ่งทาง` };
+      return { action: 'ไม่ทันแล้ว รอรูปแบบใหม่', reason: `${name}ยืนยันไปเกิน 5 แท่งแล้ว ราคาวิ่งไปเกินครึ่งทาง หรือชนจุดตัดขาดทุนไปแล้ว` };
     case 'trend':
       return { action: 'บอกแค่แนวโน้ม', reason: `${name}ไม่มีจุดทะลุให้รอ` };
   }

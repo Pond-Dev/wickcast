@@ -65,35 +65,65 @@ test('every pattern of the engine has a Thai name', () => {
   assert.deepEqual([...engineNames].sort(), Object.keys(PATTERN_NAMES).sort());
 });
 
-test('the verdict names the direction and what to wait for', () => {
-  const verdict = describeVerdict(answerWith(waitingPattern));
-  assert.equal(verdict.period, '10 แท่งถัดไป (ประมาณ 10 ชั่วโมง)');
-  assert.equal(verdict.word, 'ลง');
-  assert.equal(verdict.reason, 'ราคาใกล้ถึงเส้นของยอดคู่แล้ว');
-  assert.deepEqual(verdict.keyPrice, { label: 'ต้องปิดใต้', value: '95.00' });
+test('the big answer says whether the entry is open', () => {
+  const wordOf = (pattern) => describeVerdict(answerWith(pattern)).word;
+  const atPhase = (phase) => wordOf({ ...confirmedPattern, phase });
+  assert.equal(atPhase('forming'), 'ยังไม่ถึงจุดเข้า');
+  assert.equal(atPhase('waiting'), 'ยังไม่ถึงจุดเข้า');
+  assert.equal(atPhase('confirming'), 'ยังไม่ถึงจุดเข้า');
+  assert.equal(atPhase('confirmed'), 'ถึงจุดเข้าแล้ว ▼ ลง');
+  assert.equal(wordOf({ ...confirmedPattern, direction: 1 }), 'ถึงจุดเข้าแล้ว ▲ ขึ้น');
+  assert.equal(atPhase('late'), 'เลยจุดเข้าแล้ว');
+  assert.equal(atPhase('trend'), 'ไม่มีจุดเข้า');
+  assert.equal(wordOf(null), 'ไม่มีจุดเข้า');
 });
 
-test('the deciding price follows the phase', () => {
-  const keyPriceOf = (pattern) => describeVerdict(answerWith(pattern)).keyPrice;
-  assert.deepEqual(keyPriceOf({ ...confirmedPattern, phase: 'confirming' }), { label: 'ต้องอยู่ใต้', value: '95.00' });
-  assert.deepEqual(keyPriceOf(confirmedPattern), { label: 'ผิดทางถ้าขึ้นเกิน', value: '101.00' });
-  assert.deepEqual(keyPriceOf({ ...confirmedPattern, direction: 1, stop: 90 }), { label: 'ผิดทางถ้าลงต่ำกว่า', value: '90.00' });
-  assert.equal(keyPriceOf({ ...waitingPattern, direction: 0 }), null);
+test('only an open entry is coloured', () => {
+  const toneOf = (pattern, reading) => describeVerdict(answerWith(pattern, reading)).tone;
+  for (const phase of ['forming', 'waiting', 'confirming', 'late', 'trend']) {
+    assert.equal(toneOf({ ...confirmedPattern, phase }), 'unclear', phase);
+  }
+  assert.equal(toneOf(confirmedPattern), 'entry-down');
+  assert.equal(toneOf({ ...confirmedPattern, direction: 1 }), 'entry-up');
+  assert.equal(toneOf(confirmedPattern, { direction: 0, hasConflict: true }), 'unclear', 'patterns disagree');
+});
+
+test('the prices are the one to wait for, or all that an open entry needs', () => {
+  const pricesOf = (pattern) => describeVerdict(answerWith(pattern)).prices.map(({ label, value }) => `${label} ${value}`);
+  assert.deepEqual(pricesOf(waitingPattern), ['ต้องปิดใต้ 95.00']);
+  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'confirming' }), ['ต้องอยู่ใต้ 95.00']);
+  assert.deepEqual(pricesOf(confirmedPattern), ['ราคาตอนนี้ 100.00', 'เป้าหมาย 85.00', 'ตัดขาดทุน 101.00']);
+  assert.deepEqual(pricesOf({ ...confirmedPattern, phase: 'late' }), []);
+  assert.deepEqual(pricesOf({ ...waitingPattern, direction: 0 }), []);
+});
+
+test('the direction and how long it counts for come with the answer', () => {
+  const outlookOf = (pattern) => describeVerdict(answerWith(pattern)).outlook;
+  assert.equal(outlookOf(waitingPattern), 'รูปแบบชี้ลงใน 10 แท่งถัดไป (ประมาณ 10 ชั่วโมง)');
+  assert.equal(outlookOf({ ...waitingPattern, direction: 0 }), null);
+});
+
+test('an open entry says how such calls did in the past', () => {
+  const reasonWith = (changedRecord) => describeVerdict(answerWith({ ...confirmedPattern, record: changedRecord })).reason;
+  assert.match(reasonWith(record), /สัญญาณแบบนี้แม่นพอ ๆ กับการเดา$/);
+  assert.match(reasonWith({ ...record, grade: 'worse' }), /สัญญาณแบบนี้แม่นน้อยกว่าการเดา$/);
+  assert.doesNotMatch(reasonWith(null), /สัญญาณแบบนี้/);
 });
 
 test('the steps show how far a pattern has come', () => {
   const stepsOf = (pattern) =>
     describeVerdict(answerWith(pattern)).steps.map(({ label, isReached, isCurrent }) => `${isReached ? '+' : '-'}${label}${isCurrent ? ' now' : ''}`);
-  assert.deepEqual(stepsOf(waitingPattern), ['+กำลังก่อตัว', '+รอทะลุ now', '-รอยืนยัน', '-ยืนยันแล้ว']);
-  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'confirming', candlesHeld: 1 }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน 1 จาก 2 now', '-ยืนยันแล้ว']);
-  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'late' }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน', '+สายไปแล้ว now']);
+  assert.deepEqual(stepsOf(waitingPattern), ['+กำลังก่อตัว', '+รอทะลุ now', '-รอยืนยัน', '-ถึงจุดเข้า']);
+  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'confirming', candlesHeld: 1 }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน 1 จาก 2 now', '-ถึงจุดเข้า']);
+  assert.deepEqual(stepsOf({ ...confirmedPattern, phase: 'late' }), ['+กำลังก่อตัว', '+รอทะลุ', '+รอยืนยัน', '+เลยจุดเข้า now']);
   assert.deepEqual(stepsOf({ ...waitingPattern, phase: 'trend' }), [], 'a trend has no breakout to wait for');
 });
 
-test('the verdict admits when there is no clear answer', () => {
-  assert.equal(describeVerdict(answerWith(null)).word, 'ไม่พบรูปแบบ');
-  assert.equal(describeVerdict(answerWith(waitingPattern, { direction: 0, hasConflict: true })).word, 'ไม่ชัดเจน');
-  assert.equal(describeVerdict(answerWith({ ...waitingPattern, direction: 0 })).word, 'ไม่ชัดเจน');
+test('patterns that disagree are not an entry', () => {
+  const { word, reason, prices } = describeVerdict(answerWith(confirmedPattern, { direction: 0, hasConflict: true }));
+  assert.equal(word, 'ยังไม่ถึงจุดเข้า');
+  assert.equal(reason, 'รูปแบบที่เจอชี้ไปคนละทาง');
+  assert.deepEqual(prices, []);
 });
 
 test('every phase has its own sentence', () => {
@@ -156,7 +186,8 @@ test('the checklist follows the breakout, the volume and the larger timeframe', 
 });
 
 test('a timeframe is summed up in a few words', () => {
-  assert.deepEqual(describePick({ direction: -1, phase: 'waiting', hasConflict: false }), { text: '▼ รอทะลุ', tone: 'down' });
+  assert.deepEqual(describePick({ direction: -1, phase: 'waiting', hasConflict: false }), { text: '▼ รอทะลุ', tone: 'unclear' });
+  assert.deepEqual(describePick({ direction: -1, phase: 'confirmed', hasConflict: false }), { text: '▼ ถึงจุดเข้า', tone: 'entry-down' });
   assert.deepEqual(describePick({ direction: 0, phase: 'none', hasConflict: false }), { text: 'ไม่พบรูปแบบ', tone: 'unclear' });
   assert.deepEqual(describePick({ direction: 0, phase: 'waiting', hasConflict: true }), { text: 'ไม่ชัดเจน', tone: 'unclear' });
 });
@@ -186,7 +217,7 @@ test('alerts come only when a pattern becomes waiting or confirmed', () => {
   assert.equal(look('waiting').length, 0, 'the first look only remembers');
   assert.equal(look('waiting').length, 0, 'nothing changed');
   assert.equal(look('confirming').length, 0, 'not worth an alert');
-  assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ลง', body: 'ยอดคู่ยืนยันแล้ว' }]);
+  assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ถึงจุดเข้าแล้ว', body: 'ยอดคู่: ลง' }]);
   assert.equal(look('waiting', true).length, 0, 'patterns disagree');
 });
 

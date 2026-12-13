@@ -1,24 +1,22 @@
 import { element, updateChildren } from './dom.js';
-import { TONES, describeVerdict } from './wording.js';
+import { describeVerdict } from './wording.js';
 
-/** Shows the answer: the direction, the price that decides, and how far the pattern has come. */
+/** Shows whether this is the moment to enter, the prices for it, and how far the pattern has come. */
 export function renderVerdict(container, answer) {
-  const { period, word, action, reason, keyPrice, steps } = describeVerdict(answer);
-  const contents = [
-    element('p', { className: 'period', textContent: period }),
-    element('h2', { className: 'verdict-word', textContent: word }),
-  ];
-  if (keyPrice) {
-    contents.push(element('p', { className: 'key-price' }, keyPrice.label, element('strong', { textContent: keyPrice.value })));
-  }
+  const { tone, word, outlook, action, reason, prices, steps } = describeVerdict(answer);
+  const contents = [element('h2', { className: 'verdict-word', textContent: word })];
+  if (outlook) contents.push(element('p', { textContent: outlook }));
+  if (prices.length > 0) contents.push(element('dl', { className: 'entry-prices' }, ...prices.map(renderPrice)));
   if (steps.length > 0) {
     contents.push(element('ol', { className: 'steps', 'aria-label': 'รูปแบบไปถึงขั้นไหนแล้ว' }, ...steps.map(renderStep)));
   }
   contents.push(element('p', { className: 'advice' }, element('strong', { textContent: action }), ` ${reason}`));
 
-  container.className = `verdict ${TONES[answer.reading.direction]}`;
+  container.className = `verdict ${tone}`;
   updateChildren(container, contents);
 }
+
+const renderPrice = ({ label, value }) => element('div', {}, element('dt', { textContent: label }), element('dd', { textContent: value }));
 
 function renderStep({ label, isReached, isCurrent }) {
   const item = element('li', { className: isReached ? 'reached' : '', textContent: label });

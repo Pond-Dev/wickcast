@@ -14,11 +14,9 @@
   --future: #f3f6ff;
   --up: #089981;
   --up-text: #067a66;
-  --up-tint: #e4f5f1;
   --up-volume: #92d2cc;
   --down: #f23645;
   --down-text: #c9243a;
-  --down-tint: #feecee;
   --down-volume: #f7a9a7;
   --unclear: #787b86;
   --unclear-tint: #f0f3fa;
@@ -68,8 +66,6 @@ h1 { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-r
 .timeframes { display: flex; flex: 1; gap: 2px; }
 .timeframes button { height: 32px; padding: 0 10px; white-space: nowrap; }
 .timeframes span { margin-left: 6px; color: var(--soft); font-size: 13px; }
-.timeframes .up { color: var(--up-text); }
-.timeframes .down { color: var(--down-text); }
 .timeframes [aria-pressed='true'] { background: var(--line); font-weight: 700; }
 .timeframes [aria-pressed='true'] span { font-weight: 400; }
 #alerts { height: 28px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; white-space: nowrap; }
@@ -135,24 +131,25 @@ aside .watchlist { display: grid; grid-template-columns: calc(var(--side) + 22px
 #price { margin-right: 6px; font-size: 28px; line-height: 1.3; }
 
 .verdict, .steps li, .bar, button { transition: background-color 0.25s, border-color 0.25s, color 0.25s, width 0.25s; }
-.verdict { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 12px; }
-.verdict.up { background: var(--up-tint); }
-.verdict.down { background: var(--down-tint); }
-.verdict.unclear { background: var(--unclear-tint); }
-.verdict > * { color: var(--ink); }
-.verdict .period, .verdict .steps, .verdict .advice { grid-column: 1 / -1; }
-.verdict-word { color: inherit; font-size: 38px; line-height: 1.6; }
-.verdict.unclear .verdict-word { color: var(--ink); }
-.key-price { font-size: 13px; text-align: right; }
-.key-price strong { display: block; font-size: 20px; line-height: 1.2; }
+.verdict { display: grid; gap: 2px; background: var(--unclear-tint); color: var(--ink); }
+.verdict-word { font-size: 30px; line-height: 1.5; }
+.entry-prices { display: flex; gap: 24px; margin-top: 6px; }
+.entry-prices div { display: block; }
+.entry-prices dt { color: inherit; font-size: 13px; }
+.entry-prices dd { font-size: 20px; font-weight: 700; line-height: 1.2; text-align: left; }
 .advice { margin-top: 8px; }
 
 .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; font-size: 12px; line-height: 18px; text-wrap: balance; }
 .steps li { padding-top: 5px; border-top: 5px solid var(--step-ahead); }
-.verdict.up .reached { border-color: var(--up); }
-.verdict.down .reached { border-color: var(--down); }
-.verdict.unclear .reached { border-color: var(--unclear); }
+.steps .reached { border-color: var(--unclear); }
 .steps [aria-current] { font-weight: 700; }
+
+/* An entry that is open right now. No other answer is filled with green or red. */
+.entry-up, .entry-down { color: var(--paper); }
+.entry-up { background: var(--up-text); }
+.entry-down { background: var(--down-text); }
+.entry-up .reached, .entry-down .reached { border-color: currentColor; }
+:is(.timeframes, .market) :is(.entry-up, .entry-down) { padding: 1px 6px; border-radius: 4px; color: var(--paper); }
 
 #details section { display: grid; gap: 6px; }
 #details section:last-child { border-bottom: 0; }
