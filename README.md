@@ -30,6 +30,8 @@ Then open http://localhost:4173.
 - **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), confirmed, or too late to enter.
 - **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
 - **The record** of that same call in the past, next to what guessing scores.
+- **The watchlist**: the price of both markets, today's change and what Auto says about each.
+- **The 11 patterns** in the bar on the left. The blue ones are on the chart now, and a click shows one.
 - **Alerts** in the browser when a pattern on either market becomes waiting or confirmed. The page has to stay open.
 
 ## How a call is made
@@ -61,4 +63,4 @@ Run `npm run calibrate` after changing anything in `src/engine`. The tests fail 
 
 How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 
-Charts are drawn with [Lightweight Charts™](https://github.com/tradingview/lightweight-charts) by TradingView.
+Charts are drawn with [Lightweight Charts™](https://github.com/tradingview/lightweight-charts) by TradingView. The page layout is modelled on TradingView's chart page, but Wickcast is not connected to TradingView.
