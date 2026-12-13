@@ -2,8 +2,10 @@ import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createCha
 import { DATE_LOCALE, formatPrice } from './format.js';
 import { STOP_LOSS, TARGET, breakoutName } from './wording.js';
 
-/** The view is this many times as long as the pattern, so the pattern stands out and its past stays visible. */
-const VIEW_PER_PATTERN = 2.2;
+/** The view is this many times as long as the leading pattern, so the pattern stands out and its past stays visible. */
+const VIEW_PER_LEAD = 2.2;
+/** The other open patterns only have to fit. */
+const VIEW_PER_PATTERN = 1.1;
 const MIN_CANDLES_IN_VIEW = 80;
 /** Narrower candles turn into lines, in pixels. */
 const MIN_CANDLE_WIDTH = 4;
@@ -61,7 +63,7 @@ export function createPriceChart(container, onCandle) {
     );
     shownCandles = answer.candles;
     reportCandle();
-    overlay.show(pattern, { lastIndex: answer.candles.length - 1, horizon: answer.horizonCandles });
+    overlay.show(pattern, answer.patterns, { lastIndex: answer.candles.length - 1, horizon: answer.horizonCandles });
 
     levelLines.forEach((line) => series.removePriceLine(line));
     levelLines = (pattern ? levelsOf(pattern) : []).map((level) => series.createPriceLine(level));
@@ -69,7 +71,7 @@ export function createPriceChart(container, onCandle) {
     if (isSameView) {
       slideNewestCandle(previousCandle, toChartTime);
     } else {
-      frame(answer, pattern);
+      frame(answer);
       framedView = view;
     }
   }
@@ -96,10 +98,11 @@ export function createPriceChart(container, onCandle) {
     drawStep(startedAt);
   }
 
-  function frame({ candles, futureTimes }, pattern) {
+  /** Fits every open pattern, so that choosing another one does not have to move the chart. */
+  function frame({ candles, futureTimes, patterns, leadIndex }) {
     const end = candles.length - 1 + futureTimes.length;
-    const patternLength = pattern ? end - startOf(pattern) : 0;
-    const wantedCandles = Math.max(MIN_CANDLES_IN_VIEW, patternLength * VIEW_PER_PATTERN);
+    const viewOf = (pattern, position) => (end - startOf(pattern)) * (position === leadIndex ? VIEW_PER_LEAD : VIEW_PER_PATTERN);
+    const wantedCandles = Math.max(MIN_CANDLES_IN_VIEW, ...patterns.map(viewOf));
     const mostCandles = Math.min(end, container.clientWidth / MIN_CANDLE_WIDTH);
     chart.timeScale().setVisibleLogicalRange({ from: end - Math.min(wantedCandles, mostCandles), to: end });
     // Dragging the price axis turns this off, and the old prices would flatten the candles of the new view.
@@ -140,6 +143,7 @@ class PatternOverlay {
   #chart;
   #series;
   #pattern = null;
+  #openPatterns = [];
   #future = null;
   #requestUpdate = () => {};
 
@@ -152,8 +156,9 @@ class PatternOverlay {
     this.#requestUpdate = requestUpdate;
   }
 
-  show(pattern, future) {
+  show(pattern, openPatterns, future) {
     this.#pattern = pattern;
+    this.#openPatterns = openPatterns;
     this.#future = future;
     this.#requestUpdate();
   }
@@ -175,12 +180,10 @@ class PatternOverlay {
     ];
   }
 
-  /** Keeps the target, the stop and the range of outcomes in view. */
+  /** Keeps the target, the stop and the range of outcomes of every open pattern in view, whichever one is drawn. */
   autoscaleInfo() {
-    if (!this.#pattern) return null;
-    const { target, stop, range } = this.#pattern;
-    const rangePrices = (range?.steps ?? []).flatMap(({ low, high }) => [low, high]);
-    const prices = [target, stop, ...rangePrices].filter((price) => price !== null);
+    const pricesOf = ({ target, stop, range }) => [target, stop, ...(range?.steps ?? []).flatMap(({ low, high }) => [low, high])];
+    const prices = this.#openPatterns.flatMap(pricesOf).filter((price) => price !== null);
     if (prices.length === 0) return null;
     return { priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } };
   }

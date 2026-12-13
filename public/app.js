@@ -153,7 +153,7 @@ function choosePattern(pattern) {
 
 function renderChart(answer, pattern, marketName) {
   priceChart ??= createPriceChart(page.chart, (candle, previousCandle) => renderCandleValues(page.candleValues, candle, previousCandle));
-  priceChart.show(answer, pattern, [state.market, answer.timeframe, state.chosenPatternId].join(' '));
+  priceChart.show(answer, pattern, `${state.market} ${answer.timeframe}`);
   const label = TIMEFRAME_LABELS[answer.timeframe];
   page.chartName.textContent = `${marketName} · ${label} · Yahoo`;
   page.patternName.textContent = pattern ? `${patternTitle(pattern.name)}: ${PHASE_WORDS[pattern.phase]}` : '';
