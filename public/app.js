@@ -28,6 +28,7 @@ const page = {
   levels: document.getElementById('levels'),
   detailsTitle: document.getElementById('details-title'),
   details: document.getElementById('details-content'),
+  detailsPopup: document.getElementById('details'),
   timeframeButtons: [...document.querySelectorAll('[data-timeframe]')],
 };
 
@@ -125,8 +126,22 @@ async function loadWatchlist() {
     const answer = await fetchForecast(market, 'auto').catch(() => null);
     state.autoAnswers[market] = answer;
     showMarkets();
-    if (answer && areAlertsOn()) alertAboutChanges(market, answer.picks, market === state.market ? state.timeframe : null);
+    if (answer && areAlertsOn()) {
+      alertAboutChanges(market, answer.picks, shownTimeframeOf(market, answer.picks), (timeframe) => openChart(market, timeframe));
+    }
   }
+}
+
+/** The timeframe of this market that is on screen, or null when the other market is. Auto shows its best pick. */
+function shownTimeframeOf(market, picks) {
+  if (market !== state.market) return null;
+  return state.timeframe === 'auto' ? picks[0].timeframe : state.timeframe;
+}
+
+/** Shows a chart that an alert is about, with nothing in front of it. */
+function openChart(market, timeframe) {
+  page.detailsPopup.hidePopover();
+  switchTo({ market, timeframe });
 }
 
 function render() {

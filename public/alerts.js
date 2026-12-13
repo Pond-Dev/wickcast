@@ -27,15 +27,32 @@ export async function toggleAlerts() {
 /**
  * Compares a market with the last look and alerts about each pattern that just became waiting or confirmed.
  * Small timeframes only count while their chart is on screen. `shownTimeframe` is null for the other market.
+ * `openChart` gets the timeframe to show, right away for an entry and after a click on any alert.
  */
-export function alertAboutChanges(market, picks, shownTimeframe) {
-  for (const { title, body, entryDirection } of findChanges(knownStates, market, picks, shownTimeframe)) {
-    new Notification(title, { body, icon: '/icon.svg', tag: title, silent: entryDirection !== null });
+export function alertAboutChanges(market, picks, shownTimeframe, openChart) {
+  const changes = findChanges(knownStates, market, picks, shownTimeframe);
+  for (const { timeframe, title, body, entryDirection } of changes) {
+    const alert = new Notification(title, { body, icon: '/icon.svg', tag: title, silent: entryDirection !== null });
+    alert.onclick = () => {
+      window.focus();
+      openChart(timeframe);
+    };
     if (entryDirection !== null) playEntrySound(entryDirection);
   }
+  const entryTimeframe = findEntryToShow(changes, shownTimeframe);
+  if (entryTimeframe) openChart(entryTimeframe);
 }
 
-/** Remembers the new state in `states` and returns what is worth an alert. `entryDirection` is null when no entry opened. */
+/** The timeframe of the best entry that just opened. Null when there is none, or when its chart is already on screen. */
+export function findEntryToShow(changes, shownTimeframe) {
+  const bestEntry = changes.find(({ entryDirection }) => entryDirection !== null);
+  return bestEntry && bestEntry.timeframe !== shownTimeframe ? bestEntry.timeframe : null;
+}
+
+/**
+ * Remembers the new state in `states` and returns what is worth an alert, in the order of `picks`: best first.
+ * `entryDirection` is null when no entry opened.
+ */
 export function findChanges(states, market, picks, shownTimeframe) {
   const changes = [];
   for (const { timeframe, isAutoCandidate, phase, patternName, direction, hasConflict, entry } of picks) {
@@ -48,6 +65,7 @@ export function findChanges(states, market, picks, shownTimeframe) {
     if (!isNews || !isWatched || hasConflict || !(phase in ALERT_PHASES)) continue;
     const prices = entry ? `, ${TARGET} ${formatPrice(entry.target)}, ${STOP_LOSS} ${formatPrice(entry.stop)}` : '';
     changes.push({
+      timeframe,
       title: `${MARKET_NAMES[market]} ${TIMEFRAME_LABELS[timeframe]}: ${ALERT_PHASES[phase]}`,
       body: `${patternTitle(patternName)}: ${DIRECTION_WORDS[direction]}${prices}`,
       entryDirection: entry ? direction : null,

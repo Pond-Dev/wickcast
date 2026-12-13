@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { findChanges } from '../public/alerts.js';
+import { findChanges, findEntryToShow } from '../public/alerts.js';
 import { formatDuration, formatPrice, formatVolume } from '../public/format.js';
 import { PATTERN_GUIDE } from '../public/pattern-guide.js';
 import {
@@ -239,7 +239,7 @@ test('alerts come only when a pattern becomes waiting or confirmed', () => {
   assert.equal(look('waiting').length, 0, 'the first look only remembers');
   assert.equal(look('waiting').length, 0, 'nothing changed');
   assert.equal(look('confirming').length, 0, 'not worth an alert');
-  assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ถึงจุดเข้าแล้ว', body: 'Double top pattern: ลง', entryDirection: null }]);
+  assert.deepEqual(look('confirmed'), [{ timeframe: '4h', title: 'ทองคำ 4H: ถึงจุดเข้าแล้ว', body: 'Double top pattern: ลง', entryDirection: null }]);
   assert.equal(look('waiting', true).length, 0, 'patterns disagree');
 });
 
@@ -264,6 +264,16 @@ test('an alert about an open entry carries its prices and its direction', () => 
   const [change] = look('confirmed', false, prices);
   assert.equal(change.body, 'Double top pattern: ลง, Target 85.00, Stop loss 101.00');
   assert.equal(change.entryDirection, -1);
+});
+
+test('the page moves to the best entry that just opened, unless it is already there', () => {
+  const nearLine = { timeframe: '15m', entryDirection: null };
+  const best = { timeframe: '1h', entryDirection: 1 };
+  const second = { timeframe: '4h', entryDirection: -1 };
+  assert.equal(findEntryToShow([nearLine, best, second], null), '1h');
+  assert.equal(findEntryToShow([best], '4h'), '1h');
+  assert.equal(findEntryToShow([best], '1h'), null, 'already on screen');
+  assert.equal(findEntryToShow([nearLine], null), null, 'nothing has opened');
 });
 
 test('prices, volumes and durations are short', () => {

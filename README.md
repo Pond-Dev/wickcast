@@ -35,7 +35,7 @@ The page is in Thai. The patterns keep their English names, so they can be looke
 - **The trade** of an open entry, drawn on the chart: what the target would gain in green, and what the stop would lose in red, both from the price right now.
 - **A popup** that explains the chosen pattern with a small drawing, and holds its full record and a checklist.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
-- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens. An open entry also plays a sound, rising for up and falling for down. They cover the timeframes that Auto compares, and any other one while its chart is on screen. The page has to stay open, and after a reload the browser needs one click before it lets the page make a sound.
+- **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens. An open entry also plays a sound, rising for up and falling for down, and the page moves to its chart. They cover the timeframes that Auto compares, and any other one while its chart is on screen. The page has to stay open, and after a reload the browser needs one click before it lets the page make a sound.
 
 ## How a call is made
 
