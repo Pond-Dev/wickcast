@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { AUTO_TIMEFRAMES, CANDLE_SECONDS, TIMEFRAMES, type Timeframe } from '../src/data/timeframes.ts';
+import { DataError, type Series } from '../src/data/yahoo.ts';
+import type { Reading } from '../src/engine/reading.ts';
+import { rulesFingerprint } from '../src/engine/rules.ts';
+import type { Candle, Direction } from '../src/engine/types.ts';
+import { forecast, type PriceLoader } from '../src/forecast/forecast.ts';
+import { pickTimeframe } from '../src/forecast/pick-timeframe.ts';
+import { drawCandles, randomWalk } from './helpers.ts';
+
+const NOW = 0;
+const FIRST_TIME = 1_700_000_000;
+
+function toSeries(timeframe: Timeframe, candles: Candle[], liveCandle: Candle | null = null): Series {
+  const timed = (candle: Candle, index: number): Candle => ({ ...candle, time: FIRST_TIME + index * CANDLE_SECONDS[timeframe] });
+  return {
+    symbol: 'BTC-USD',
+    timeframe,
+    price: (liveCandle ?? candles[candles.length - 1]).close,
+    priceTime: 0,
+    candles: candles.map(timed),
+    liveCandle: liveCandle && timed(liveCandle, candles.length),
+    liveCandleCloses: null,
+    session: { kind: 'crypto', timezone: 'UTC', start: 0, end: 0 },
+  };
+}
+
+const quietCandles: Candle[] = Array.from({ length: 80 }, (_, time) => ({ time, open: 100, high: 100.5, low: 99.5, close: 100, volume: 1 }));
+const doubleTop = drawCandles([[0, 70], [40, 70], [60, 100], [70, 88], [80, 99.5], [100, 76]]);
+const breakoutIndex = doubleTop.findIndex((candle, index) => index > 80 && candle.close < 87);
+
+/** Only the daily chart has a pattern: the first `count` candles of a double top. */
+function dailyDoubleTop(count: number, liveCandle: Candle | null = null): PriceLoader {
+  return async (timeframe) => {
+    if (timeframe !== '1d') return toSeries(timeframe, quietCandles);
+    return toSeries(timeframe, doubleTop.slice(0, count), liveCandle);
+  };
+}
+
+test('Auto picks the timeframe that has a pattern', async () => {
+  const answer = await forecast('auto', dailyDoubleTop(breakoutIndex - 1), NOW);
+  const lead = answer.patterns[answer.leadIndex!];
+  assert.equal(answer.timeframe, '1d');
+  assert.equal(answer.reading.direction, -1);
+  assert.ok(['forming', 'waiting'].includes(answer.reading.phase), answer.reading.phase);
+  assert.equal(lead.name, 'Double top');
+  assert.ok(lead.target! < lead.linePrice!);
+  assert.ok(lead.stop! > lead.linePrice!);
+  assert.ok(lead.candlesLeft! > 0);
+});
+
+test('the first close past the line starts the confirmation', async () => {
+  const answer = await forecast('auto', dailyDoubleTop(breakoutIndex + 1), NOW);
+  assert.equal(answer.reading.phase, 'confirming');
+  assert.equal(answer.patterns[answer.leadIndex!].candlesHeld, 0);
+});
+
+test('an open candle past the line is reported but changes nothing', async () => {
+  const before = doubleTop[breakoutIndex - 2];
+  const fallingCandle: Candle = { ...before, open: before.close, low: 80, close: 81 };
+  const calm = await forecast('1d', dailyDoubleTop(breakoutIndex - 1), NOW);
+  const falling = await forecast('1d', dailyDoubleTop(breakoutIndex - 1, fallingCandle), NOW);
+  assert.equal(calm.patterns[calm.leadIndex!].isCrossing, false);
+  assert.equal(falling.patterns[falling.leadIndex!].isCrossing, true);
+  assert.deepEqual(falling.reading, calm.reading);
+});
+
+test('one timeframe that fails does not stop the others', async () => {
+  const loadPrices: PriceLoader = async (timeframe) => {
+    if (timeframe === '1h') throw new DataError('down');
+    return dailyDoubleTop(breakoutIndex + 1)(timeframe);
+  };
+  const answer = await forecast('auto', loadPrices, NOW);
+  assert.equal(answer.timeframe, '1d');
+});
+
+test('when every timeframe fails, the reason is passed on', async () => {
+  const loadPrices: PriceLoader = async () => {
+    throw new DataError('down');
+  };
+  await assert.rejects(forecast('auto', loadPrices, NOW), DataError);
+});
+
+test('every call on a tested timeframe carries its record, and 15m says it was never tested', async () => {
+  const breakout = doubleTop.slice(0, breakoutIndex + 1);
+  for (const timeframe of TIMEFRAMES) {
+    const answer = await forecast(timeframe, async (each) => toSeries(each, breakout), NOW);
+    const isTested = AUTO_TIMEFRAMES.includes(timeframe);
+    const { name, record } = answer.patterns[answer.leadIndex!];
+    assert.equal(name, 'Double top');
+    assert.equal(record !== null, isTested, timeframe);
+    assert.equal(answer.tested !== null, isTested, timeframe);
+  }
+});
+
+test('the empty room on the right continues right after the last candle', async () => {
+  for (const timeframe of TIMEFRAMES) {
+    const answer = await forecast(timeframe, async (each) => toSeries(each, randomWalk(1500, 9)), NOW);
+    const lastTime = answer.candles[answer.candles.length - 1].time;
+    const expected = Array.from({ length: 16 }, (_, i) => lastTime + (i + 1) * CANDLE_SECONDS[timeframe]);
+    assert.deepEqual(answer.futureTimes, expected, timeframe);
+  }
+});
+
+test('a larger timeframe that points the other way lowers the rank', () => {
+  const reading = (direction: Direction): Reading => ({ direction, phase: 'confirmed', hasConflict: false, lead: null, active: [] });
+  const pickHourly = (largerDirection: Direction) => {
+    const picks = pickTimeframe([
+      { timeframe: '1h', reading: reading(1) },
+      { timeframe: '4h', reading: reading(largerDirection) },
+    ]);
+    return picks.find((pick) => pick.timeframe === '1h')!;
+  };
+  const supported = pickHourly(1);
+  const opposed = pickHourly(-1);
+  assert.equal(supported.opposedBy, null);
+  assert.equal(opposed.opposedBy, '4h');
+  assert.ok(opposed.score < supported.score);
+});
+
+test('stored records belong to the current rules', () => {
+  const stored = JSON.parse(readFileSync(new URL('../data/stats.json', import.meta.url), 'utf8'));
+  assert.equal(stored.rules, rulesFingerprint(), 'A rule changed. Run: npm run calibrate');
+});

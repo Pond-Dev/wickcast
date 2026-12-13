@@ -1,0 +1,100 @@
+import { AUTO_TIMEFRAMES, CANDLE_SECONDS, HOUR, WEEK, type Timeframe } from '../data/timeframes.ts';
+import { isTrading, nextOpen } from '../data/trading-hours.ts';
+import type { Series } from '../data/yahoo.ts';
+import { trackPatterns } from '../engine/follow.ts';
+import { averageTrueRange } from '../engine/indicators.ts';
+import { readChart, type Reading } from '../engine/reading.ts';
+import { HORIZON_CANDLES } from '../engine/samples.ts';
+import type { Candle, Chart } from '../engine/types.ts';
+import { describePattern } from './pattern-view.ts';
+import { pickTimeframe } from './pick-timeframe.ts';
+import { testOf } from './records.ts';
+
+/** Patterns are read from this much history. The page shows the latest part of it. */
+const ANALYSED_CANDLES = 1500;
+const SHOWN_CANDLES = 260;
+/** Empty room on the right of the chart, for the range of outcomes. */
+const FUTURE_CANDLES = 16;
+const CANDLES_FOR_TYPICAL_SPACING = 200;
+
+export type PriceLoader = (timeframe: Timeframe) => Promise<Series>;
+
+interface Analysis {
+  series: Series;
+  chart: Chart;
+  reading: Reading;
+}
+
+/** The full answer for one market. Prices and time are handed in, so tests can run offline at any moment. */
+export async function forecast(wanted: Timeframe | 'auto', loadPrices: PriceLoader, now: number) {
+  const analyses = await analyseAutoTimeframes(loadPrices);
+  const picks = pickTimeframe(analyses.map(({ series, reading }) => ({ timeframe: series.timeframe, reading })));
+  const timeframe = wanted === 'auto' ? picks[0].timeframe : wanted;
+  const chosen = analyses.find(({ series }) => series.timeframe === timeframe) ?? analyse(await loadPrices(timeframe));
+
+  const { series, chart, reading } = chosen;
+  const firstShownIndex = Math.max(0, chart.candles.length - SHOWN_CANDLES);
+  const candles = series.liveCandle ? [...chart.candles, series.liveCandle] : chart.candles;
+  return {
+    timeframe,
+    picks,
+    opposedBy: picks.find((pick) => pick.timeframe === timeframe)?.opposedBy ?? null,
+    price: series.price,
+    priceTime: series.priceTime,
+    timezone: series.session.timezone,
+    market: describeMarket(series, now),
+    horizon: { candles: HORIZON_CANDLES, seconds: typicalHorizonSeconds(chart.candles) },
+    candles: candles.slice(firstShownIndex),
+    futureTimes: futureTimes(candles),
+    reading: { direction: reading.direction, phase: reading.phase, hasConflict: reading.hasConflict },
+    patterns: reading.active.map((active) => describePattern(series, chart, active, firstShownIndex)),
+    leadIndex: reading.lead ? reading.active.indexOf(reading.lead) : null,
+    tested: testOf(timeframe, series.symbol),
+  };
+}
+
+/** One timeframe that fails to load does not stop the others. */
+async function analyseAutoTimeframes(loadPrices: PriceLoader): Promise<Analysis[]> {
+  const results = await Promise.allSettled(AUTO_TIMEFRAMES.map(loadPrices));
+  const loaded = results.filter((result) => result.status === 'fulfilled');
+  if (loaded.length === 0) throw (results[0] as PromiseRejectedResult).reason;
+  return loaded.map((result) => analyse(result.value));
+}
+
+function analyse(series: Series): Analysis {
+  const candles = series.candles.slice(-ANALYSED_CANDLES);
+  const chart: Chart = { candles, atr: averageTrueRange(candles) };
+  const reading = readChart(chart, trackPatterns(chart), candles.length - 1);
+  return { series, chart, reading };
+}
+
+function describeMarket({ session, timeframe, liveCandleCloses }: Series, now: number) {
+  const opensAt = nextOpen(session, now);
+  const isIntraday = CANDLE_SECONDS[timeframe] <= 4 * HOUR;
+  const firstCandleCloses = opensAt !== null && isIntraday ? opensAt + CANDLE_SECONDS[timeframe] : null;
+  return {
+    isOpen: isTrading(session, now),
+    opensAt,
+    /** When the next candle closes, which is when a pattern can change. Null when it cannot be told. */
+    candleCloses: liveCandleCloses ?? firstCandleCloses,
+  };
+}
+
+/** How long the next 10 candles usually take, nights and weekends included. */
+function typicalHorizonSeconds(candles: Candle[]): number {
+  const recent = candles.slice(-CANDLES_FOR_TYPICAL_SPACING);
+  const durations = recent.slice(HORIZON_CANDLES).map((candle, i) => candle.time - recent[i].time);
+  durations.sort((first, second) => first - second);
+  return durations[Math.floor(durations.length / 2)];
+}
+
+/** Opening times of the next candles, made by repeating the market's last week. */
+function futureTimes(candles: Candle[]): number[] {
+  const lastTime = candles[candles.length - 1].time;
+  const lastWeek = candles.map((candle) => candle.time).filter((time) => time > lastTime - WEEK);
+  const times: number[] = [];
+  for (let week = 1; times.length < FUTURE_CANDLES; week++) {
+    times.push(...lastWeek.map((time) => time + week * WEEK));
+  }
+  return times.slice(0, FUTURE_CANDLES);
+}
