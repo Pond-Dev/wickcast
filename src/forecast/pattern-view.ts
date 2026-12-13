@@ -4,7 +4,7 @@ import { priceAt } from '../engine/indicators.ts';
 import { nextBreakout, type ActivePattern } from '../engine/reading.ts';
 import { HORIZON_CANDLES } from '../engine/samples.ts';
 import type { PatternRecord } from '../engine/stats.ts';
-import type { Candle, Chart, Direction, Line, PatternId, Phase, TrackedPattern } from '../engine/types.ts';
+import type { Candle, Chart, Direction, Line, PatternId, Phase, Setup, TrackedPattern } from '../engine/types.ts';
 import { breakoutShares, recordOf } from './records.ts';
 
 /** With fewer past cases, the range of outcomes is not worth drawing. */
@@ -34,9 +34,11 @@ export interface PatternView extends TradePlan {
   /** Only for a pattern that can break either way. */
   breakoutShares: { up: number; down: number } | null;
   range: OutcomeRange | null;
-  outline: [number, number][];
-  edges: [number, number, number, number][];
+  outline: Setup['outline'];
+  edges: Edge[];
 }
+
+type Edge = Setup['edges'][number];
 
 interface TradePlan {
   /** The line that was broken, or the one price has to pass next. */
@@ -87,13 +89,15 @@ export function describePattern(series: Series, chart: Chart, active: ActivePatt
     breakoutShares: direction === 0 ? breakoutShares(timeframe, setup.name) : null,
     range: record && outcomeRange(chart, active, record, firstShownIndex),
     outline: setup.outline.map(([index, outlinePrice]) => [index - firstShownIndex, outlinePrice]),
-    edges: setup.edges.map(([fromIndex, fromPrice, toIndex, toPrice]) => [
-      fromIndex - firstShownIndex,
-      fromPrice,
-      toIndex - firstShownIndex,
-      toPrice,
-    ]),
+    edges: setup.edges.map((edge) => edgeToDraw(edge, breakoutIndex ?? Infinity, firstShownIndex)),
   };
+}
+
+/** Edges stop at the breakout, because past it the line has done its job. */
+function edgeToDraw([fromIndex, fromPrice, toIndex, toPrice]: Edge, breakoutIndex: number, firstShownIndex: number): Edge {
+  const endIndex = Math.min(toIndex, breakoutIndex);
+  const endPrice = fromPrice + ((toPrice - fromPrice) * (endIndex - fromIndex)) / (toIndex - fromIndex);
+  return [fromIndex - firstShownIndex, fromPrice, endIndex - firstShownIndex, endPrice];
 }
 
 function planTrade({ setup, progress }: TrackedPattern, price: number, nextIndex: number): TradePlan {

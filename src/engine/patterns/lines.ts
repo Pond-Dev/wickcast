@@ -256,12 +256,11 @@ function toSetup({ candles, atr }: Chart, channel: Channel, { fitsTrend, ...shap
     stopIfDown: highs[highs.length - 1].price + stopRoom,
     quality: limitToUnit(quality),
     outline: [],
-    edges: [
-      [startIndex, priceAt(top, startIndex), drawTo, priceAt(top, drawTo)],
-      [startIndex, priceAt(bottom, startIndex), drawTo, priceAt(bottom, drawTo)],
-    ],
+    edges: [edgeBetween(top, highs[0].index, drawTo), edgeBetween(bottom, lows[0].index, drawTo)],
   };
 }
+
+const edgeBetween = (line: Line, from: number, to: number): Setup['edges'][number] => [from, priceAt(line, from), to, priceAt(line, to)];
 
 function indexWhereLinesMeet(top: Line, bottom: Line): number {
   const closingSpeed = bottom.slope - top.slope;
