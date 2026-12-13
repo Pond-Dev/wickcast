@@ -3,7 +3,7 @@
  * Run `npm run calibrate` after changing any rule in src/engine. Add --fresh to download prices again.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { AUTO_TIMEFRAMES, DAY, type Timeframe } from '../src/data/timeframes.ts';
+import { DAY, TIMEFRAMES, type Timeframe } from '../src/data/timeframes.ts';
 import { FULL_RANGE, fetchSeries } from '../src/data/yahoo.ts';
 import { trackPatterns } from '../src/engine/follow.ts';
 import { averageTrueRange } from '../src/engine/indicators.ts';
@@ -30,7 +30,7 @@ const SHOWN_SYMBOLS = ['GC=F', 'BTC-USD'];
 /** A rule must work on the older part and again on the newer part. */
 const OLDER_PART = 0.7;
 /** Calls inside one period count as one, because markets move together. Longer candles need longer periods. */
-const PERIOD_DAYS: Partial<Record<Timeframe, number>> = { '1h': 7, '4h': 14, '1d': 30, '1wk': 91 };
+const PERIOD_DAYS: Record<Timeframe, number> = { '5m': 1, '15m': 2, '1h': 7, '4h': 14, '1d': 30, '1wk': 91 };
 
 const CACHE_FOLDER = '.cache';
 const STATS_FILE = 'data/stats.json';
@@ -41,6 +41,7 @@ const downloadAgain = process.argv.includes('--fresh');
 interface Collection {
   marketCount: number;
   candleCount: number;
+  historyDays: number;
   recent: Set<Sample>;
   byPattern: Map<string, Sample[]>;
   confirmedBySymbol: Map<string, Sample[]>;
@@ -49,29 +50,31 @@ interface Collection {
 }
 
 await mkdir(CACHE_FOLDER, { recursive: true });
-const stored: StoredRecords = { rules: rulesFingerprint(), timeframes: {} };
+const timeframes: Partial<StoredRecords['timeframes']> = {};
 const reports: string[] = [];
-for (const timeframe of AUTO_TIMEFRAMES) {
+for (const timeframe of TIMEFRAMES) {
   const collection = await collectSamples(timeframe);
-  const recordsOf = (groups: Map<string, Sample[]>) => summarizeGroups(groups, collection.recent, PERIOD_DAYS[timeframe]! * DAY);
+  const recordsOf = (groups: Map<string, Sample[]>) => summarizeGroups(groups, collection.recent, PERIOD_DAYS[timeframe] * DAY);
   const patterns = recordsOf(collection.byPattern);
   const markets = recordsOf(collection.confirmedBySymbol);
-  stored.timeframes[timeframe] = { marketCount: collection.marketCount, patterns, markets };
+  const { marketCount, candleCount, historyDays } = collection;
+  timeframes[timeframe] = { marketCount, historyDays, patterns, markets };
   reports.push(
-    `\n== ${timeframe}: ${collection.marketCount} markets, ${collection.candleCount} candles ==`,
+    `\n== ${timeframe}: ${marketCount} markets, ${candleCount} candles, ${historyDays} days ==`,
     reportTable('Answers of the app', recordsOf(collection.answersByPhase)),
     reportTable('Markets on the page, confirmed patterns', markets),
     reportTable('Market types, confirmed patterns', recordsOf(collection.confirmedByMarketType)),
     reportTable('Confirmed patterns', onlyConfirmed(patterns)),
   );
 }
-await writeFile(STATS_FILE, JSON.stringify(stored));
+await writeFile(STATS_FILE, JSON.stringify({ rules: rulesFingerprint(), timeframes }));
 console.log(reports.join('\n'));
 
 async function collectSamples(timeframe: Timeframe): Promise<Collection> {
   const collection: Collection = {
     marketCount: 0,
     candleCount: 0,
+    historyDays: 0,
     recent: new Set(),
     byPattern: new Map(),
     confirmedBySymbol: new Map(),
@@ -96,6 +99,7 @@ function addMarket(collection: Collection, marketType: string, symbol: string, c
   const fromAnswers = answerSamples(chart, patterns);
   collection.marketCount++;
   collection.candleCount += candles.length;
+  collection.historyDays = Math.max(collection.historyDays, daysBetween(candles[0], candles[candles.length - 1]));
 
   const recentFrom = candles[Math.floor(candles.length * OLDER_PART)].time;
   for (const sample of [...fromPatterns, ...fromAnswers]) {
@@ -111,6 +115,10 @@ function addMarket(collection: Collection, marketType: string, symbol: string, c
     addToGroup(collection.answersByPhase, 'all', sample);
     addToGroup(collection.answersByPhase, sample.key, sample);
   }
+}
+
+function daysBetween(first: Candle, last: Candle): number {
+  return Math.round((last.time - first.time) / DAY);
 }
 
 function addToGroup(groups: Map<string, Sample[]>, key: string, sample: Sample): void {

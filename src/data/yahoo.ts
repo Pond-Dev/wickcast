@@ -10,11 +10,11 @@ const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1500;
 
 /** Enough history for the page. */
-const LIVE_RANGE: Record<Timeframe, string> = { '15m': '1mo', '1h': '1y', '4h': '730d', '1d': '5y', '1wk': '10y' };
+const LIVE_RANGE: Record<Timeframe, string> = { '5m': '10d', '15m': '1mo', '1h': '1y', '4h': '730d', '1d': '5y', '1wk': '10y' };
 /** The most history Yahoo gives, for the back-test. */
-export const FULL_RANGE: Record<Timeframe, string> = { '15m': '60d', '1h': '730d', '4h': '730d', '1d': '10y', '1wk': '10y' };
+export const FULL_RANGE: Record<Timeframe, string> = { '5m': '60d', '15m': '60d', '1h': '730d', '4h': '730d', '1d': '10y', '1wk': '10y' };
 /** How long downloaded prices are reused before asking again. */
-const REUSE_MS: Record<Timeframe, number> = { '15m': 45_000, '1h': 90_000, '4h': 180_000, '1d': 300_000, '1wk': 1_800_000 };
+const REUSE_MS: Record<Timeframe, number> = { '5m': 45_000, '15m': 45_000, '1h': 90_000, '4h': 180_000, '1d': 300_000, '1wk': 1_800_000 };
 
 const MIN_CANDLES = 60;
 

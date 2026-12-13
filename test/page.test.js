@@ -55,7 +55,7 @@ const answerWith = (pattern, reading = {}) => ({
   patterns: pattern ? [pattern] : [],
   leadIndex: pattern ? 0 : null,
   picks: [{ timeframe: '4h', direction: -1 }],
-  tested: { marketCount: 64, betterCount: 0, thisMarket: null },
+  tested: { marketCount: 64, historyDays: 1103, betterCount: 0, thisMarket: null },
 });
 
 test('every pattern of the engine has a Thai name', () => {
@@ -124,16 +124,25 @@ test('evidence always compares with guessing', () => {
   assert.equal(notes[1], 'ผลเฉลี่ยต่อครั้ง −0.13 ต่อความเสี่ยง 1 ส่วน ยังไม่หักค่าธรรมเนียม');
 });
 
-test('an untested timeframe says so and shows no rates', () => {
-  const answer = { ...answerWith(confirmedPattern), timeframe: '15m', tested: null };
-  const { title, bars } = describeEvidence({ ...confirmedPattern, record: null }, answer, 'ทองคำ');
+test('evidence from a short history says so', () => {
+  const notesFrom = (historyDays) => {
+    const answer = answerWith(confirmedPattern);
+    return describeEvidence(confirmedPattern, { ...answer, tested: { ...answer.tested, historyDays } }, 'ทองคำ').notes;
+  };
+  const warning = 'ราคาย้อนหลังมีแค่ 91 วัน ผลจึงเชื่อได้น้อยกว่ากราฟที่ใหญ่กว่า';
+  assert.ok(notesFrom(91).includes(warning));
+  assert.equal(notesFrom(1103).length, notesFrom(91).length - 1);
+});
+
+test('a call that never came up in the back-test shows no rates', () => {
+  const { title, bars } = describeEvidence({ ...confirmedPattern, record: null }, answerWith(confirmedPattern), 'ทองคำ');
   assert.equal(title, 'ยังไม่มีผลทดสอบ');
   assert.deepEqual(bars, []);
 });
 
 test('the note under the chart says when nothing beat guessing', () => {
   assert.match(describeTest({ marketCount: 64, betterCount: 0 }), /ไม่มีรูปแบบไหนในกรอบเวลานี้ที่ชนะการเดาชัดเจน/);
-  assert.match(describeTest(null), /ไม่ใช่คำแนะนำการลงทุน/);
+  assert.match(describeTest({ marketCount: 64, betterCount: 0 }), /ไม่ใช่คำแนะนำการลงทุน/);
 });
 
 test('the checklist follows the breakout, the volume and the larger timeframe', () => {
@@ -173,12 +182,20 @@ test('the legend compares a candle with the one before it', () => {
 test('alerts come only when a pattern becomes waiting or confirmed', () => {
   const states = new Map();
   const look = (phase, hasConflict = false) =>
-    findChanges(states, 'gold', [{ timeframe: '4h', phase, patternName: 'Double top', direction: -1, hasConflict }]);
+    findChanges(states, 'gold', [{ timeframe: '4h', isAutoCandidate: true, phase, patternName: 'Double top', direction: -1, hasConflict }]);
   assert.equal(look('waiting').length, 0, 'the first look only remembers');
   assert.equal(look('waiting').length, 0, 'nothing changed');
   assert.equal(look('confirming').length, 0, 'not worth an alert');
   assert.deepEqual(look('confirmed'), [{ title: 'ทองคำ 4H: ลง', body: 'ยอดคู่ยืนยันแล้ว' }]);
   assert.equal(look('waiting', true).length, 0, 'patterns disagree');
+});
+
+test('small candles never send alerts', () => {
+  const states = new Map();
+  const lookAt5m = (phase) =>
+    findChanges(states, 'gold', [{ timeframe: '5m', isAutoCandidate: false, phase, patternName: 'Double top', direction: -1, hasConflict: false }]);
+  lookAt5m('waiting');
+  assert.deepEqual(lookAt5m('confirmed'), []);
 });
 
 test('prices, volumes and durations are short', () => {

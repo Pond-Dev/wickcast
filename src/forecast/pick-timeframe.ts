@@ -1,4 +1,4 @@
-import type { Timeframe } from '../data/timeframes.ts';
+import { AUTO_TIMEFRAMES, type Timeframe } from '../data/timeframes.ts';
 import type { Reading } from '../engine/reading.ts';
 import type { Grade, PatternRecord } from '../engine/stats.ts';
 import type { Direction, Phase } from '../engine/types.ts';
@@ -23,6 +23,8 @@ export interface TimeframeReading {
 
 export interface TimeframePick {
   timeframe: Timeframe;
+  /** Whether Auto and the alerts look at this timeframe. */
+  isAutoCandidate: boolean;
   direction: Direction;
   phase: Phase | 'none';
   hasConflict: boolean;
@@ -33,7 +35,7 @@ export interface TimeframePick {
   score: number;
 }
 
-/** Ranks timeframes, best first. Expects them from small to large. */
+/** Ranks timeframes, best first, with those that are not for Auto at the end. Expects them from small to large. */
 export function pickTimeframe(readings: TimeframeReading[]): TimeframePick[] {
   const picks = readings.map(({ timeframe, reading }, position): TimeframePick => {
     const { direction, phase, hasConflict, lead } = reading;
@@ -41,9 +43,10 @@ export function pickTimeframe(readings: TimeframeReading[]): TimeframePick[] {
     const record = lead && recordOf(timeframe, lead.tracked.setup.name, lead.direction, lead.phase);
     const opposedBy = findOpposition(direction, readings[position + 1]);
     const score = scoreReading(reading, record, opposedBy !== null);
-    return { timeframe, direction, phase, hasConflict, patternName, grade: record?.grade ?? null, opposedBy, score };
+    const isAutoCandidate = AUTO_TIMEFRAMES.includes(timeframe);
+    return { timeframe, isAutoCandidate, direction, phase, hasConflict, patternName, grade: record?.grade ?? null, opposedBy, score };
   });
-  return picks.sort((first, second) => second.score - first.score);
+  return picks.sort((first, second) => Number(second.isAutoCandidate) - Number(first.isAutoCandidate) || second.score - first.score);
 }
 
 function findOpposition(direction: Direction, larger: TimeframeReading | undefined): Timeframe | null {

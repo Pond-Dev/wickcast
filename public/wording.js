@@ -164,6 +164,9 @@ function withDistance(level, price, isPast) {
   return `${formatPrice(level)} (${isPast ? 'เลยมา' : 'อีก'} ${distance})`;
 }
 
+/** Less than this is one mood of the market, not a fair sample of them. */
+const SHORT_HISTORY_DAYS = 365;
+
 const GRADE_SENTENCES = {
   better: 'แม่นกว่าการเดา ทั้งในข้อมูลเก่าและใหม่',
   same: 'แม่นพอ ๆ กับการเดา',
@@ -172,11 +175,8 @@ const GRADE_SENTENCES = {
 };
 
 /** How this kind of call did in the past: bars to compare, and the sentences under them. */
-export function describeEvidence(pattern, { tested, timeframe }, marketName) {
+export function describeEvidence(pattern, { tested }, marketName) {
   const { record, breakoutShares, range } = pattern;
-  if (!tested) {
-    return { title: 'ยังไม่มีผลทดสอบ', bars: [], notes: [`${CHART_NAMES[timeframe]}มีราคาย้อนหลังแค่ 60 วัน สั้นเกินกว่าจะวัดผล`] };
-  }
   if (breakoutShares) {
     const bars = [
       { label: 'ทะลุขึ้น', share: breakoutShares.up, tone: 'up' },
@@ -191,6 +191,9 @@ export function describeEvidence(pattern, { tested, timeframe }, marketName) {
     { label: 'เดา', share: record.guessRate, tone: 'guess' },
   ];
   const notes = [`${GRADE_SENTENCES[record.grade]} (วัดจาก ${countOf(record.cases, 'ครั้ง')} ใน ${countOf(tested.marketCount, 'ตลาด')})`];
+  if (tested.historyDays < SHORT_HISTORY_DAYS) {
+    notes.push(`ราคาย้อนหลังมีแค่ ${tested.historyDays} วัน ผลจึงเชื่อได้น้อยกว่ากราฟที่ใหญ่กว่า`);
+  }
   if (range) notes.push('แถบแรเงาบนกราฟ: 60% ของครั้งที่ผ่านมา ราคาอยู่ในช่วงนี้');
   if (record.trades) notes.push(`ผลเฉลี่ยต่อครั้ง ${formatSigned(record.trades.averageResult, (result) => result.toFixed(2))} ต่อความเสี่ยง 1 ส่วน ยังไม่หักค่าธรรมเนียม`);
   if (tested.thisMarket) notes.push(describeOwnRecord(tested.thisMarket, marketName));
@@ -224,7 +227,7 @@ function checkVolume(hasBrokenOut, volumeRose) {
   return volumeRose ? { state: 'done', text: 'ปริมาณซื้อขายเพิ่มขึ้นตอนทะลุ' } : { state: 'failed', text: 'ปริมาณซื้อขายไม่เพิ่มขึ้นตอนทะลุ' };
 }
 
-const TIMEFRAMES_SMALL_TO_LARGE = ['15m', '1h', '4h', '1d', '1wk'];
+const TIMEFRAMES_SMALL_TO_LARGE = ['5m', '15m', '1h', '4h', '1d', '1wk'];
 
 function checkLargerTimeframe(direction, picks, timeframe) {
   const larger = TIMEFRAMES_SMALL_TO_LARGE[TIMEFRAMES_SMALL_TO_LARGE.indexOf(timeframe) + 1];
@@ -240,7 +243,6 @@ function checkLargerTimeframe(direction, picks, timeframe) {
 /** The reminder at the bottom of the page. */
 export function describeTest(tested) {
   const advice = 'ใช้เป็นไอเดียไปตรวจสอบต่อ ไม่ใช่สัญญาณให้ทำตาม และไม่ใช่คำแนะนำการลงทุน';
-  if (!tested) return advice;
   const markets = countOf(tested.marketCount, 'ตลาด');
   const finding =
     tested.betterCount === 0

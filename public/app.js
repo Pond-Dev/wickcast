@@ -189,8 +189,8 @@ function renderTimeframes() {
 
 /** The short state next to a timeframe, coloured when it has a direction. */
 function describeTimeframe(timeframe) {
-  const { answer } = state;
-  if (timeframe === '15m') return { text: 'ไม่ได้ทดสอบ', tone: '' };
+  // Right after a switch, the watchlist already knows this market.
+  const answer = state.answer ?? state.autoAnswers[state.market];
   if (!answer) return { text: '…', tone: '' };
   if (timeframe === 'auto') return { text: `เลือก ${TIMEFRAME_LABELS[answer.picks[0].timeframe]}`, tone: '' };
 

@@ -2,7 +2,7 @@ import { CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createCha
 import { DATE_LOCALE, formatPrice } from './format.js';
 
 const HOUR = 3600;
-const INTRADAY_TIMEFRAMES = ['15m', '1h', '4h'];
+const INTRADAY_TIMEFRAMES = ['5m', '15m', '1h', '4h'];
 /** The view is this many times as long as the pattern, so the pattern stands out and its past stays visible. */
 const VIEW_PER_PATTERN = 2.2;
 const MIN_CANDLES_IN_VIEW = 80;

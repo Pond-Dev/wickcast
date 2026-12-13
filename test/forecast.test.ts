@@ -12,6 +12,7 @@ import { drawCandles, randomWalk } from './helpers.ts';
 
 const NOW = 0;
 const FIRST_TIME = 1_700_000_000;
+const MORE_THAN_A_WEEK_OF_5M = 2100;
 
 function toSeries(timeframe: Timeframe, candles: Candle[], liveCandle: Candle | null = null): Series {
   const timed = (candle: Candle, index: number): Candle => ({ ...candle, time: FIRST_TIME + index * CANDLE_SECONDS[timeframe] });
@@ -101,21 +102,30 @@ test('when every timeframe fails, the reason is passed on', async () => {
   await assert.rejects(forecast('auto', loadPrices, NOW), DataError);
 });
 
-test('every call on a tested timeframe carries its record, and 15m says it was never tested', async () => {
+test('every timeframe has its own state, and Auto only takes the larger ones', async () => {
+  const patternOnlyOn5m: PriceLoader = async (timeframe) => toSeries(timeframe, timeframe === '5m' ? doubleTop.slice(0, breakoutIndex + 1) : quietCandles);
+  const answer = await forecast('auto', patternOnlyOn5m, NOW);
+  const pick = answer.picks.find(({ timeframe }) => timeframe === '5m')!;
+  assert.equal(pick.phase, 'confirming');
+  assert.equal(pick.isAutoCandidate, false);
+  assert.deepEqual(answer.picks.map(({ timeframe }) => timeframe).sort(), [...TIMEFRAMES].sort());
+  assert.ok(AUTO_TIMEFRAMES.includes(answer.timeframe), answer.timeframe);
+});
+
+test('every call carries its record from the same timeframe', async () => {
   const breakout = doubleTop.slice(0, breakoutIndex + 1);
   for (const timeframe of TIMEFRAMES) {
     const answer = await forecast(timeframe, async (each) => toSeries(each, breakout), NOW);
-    const isTested = AUTO_TIMEFRAMES.includes(timeframe);
     const { name, record } = answer.patterns[answer.leadIndex!];
     assert.equal(name, 'Double top');
-    assert.equal(record !== null, isTested, timeframe);
-    assert.equal(answer.tested !== null, isTested, timeframe);
+    assert.ok(record!.cases > 0, timeframe);
+    assert.ok(answer.tested.marketCount > 0, timeframe);
   }
 });
 
 test('the empty room on the right continues right after the last candle', async () => {
   for (const timeframe of TIMEFRAMES) {
-    const answer = await forecast(timeframe, async (each) => toSeries(each, randomWalk(1500, 9)), NOW);
+    const answer = await forecast(timeframe, async (each) => toSeries(each, randomWalk(MORE_THAN_A_WEEK_OF_5M, 9)), NOW);
     const lastTime = answer.candles[answer.candles.length - 1].time;
     const expected = Array.from({ length: 16 }, (_, i) => lastTime + (i + 1) * CANDLE_SECONDS[timeframe]);
     assert.deepEqual(answer.futureTimes, expected, timeframe);

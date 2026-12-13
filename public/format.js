@@ -10,9 +10,10 @@ export const MARKET_NAMES = { gold: 'ทองคำ', bitcoin: 'บิตคอ
 
 export const MARKET_SOURCES = { gold: 'ฟิวเจอร์ส COMEX จาก Yahoo Finance', bitcoin: 'เทียบดอลลาร์สหรัฐ จาก Yahoo Finance' };
 
-export const TIMEFRAME_LABELS = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D', '1wk': '1W' };
+export const TIMEFRAME_LABELS = { '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D', '1wk': '1W' };
 
 export const CHART_NAMES = {
+  '5m': 'กราฟ 5 นาที',
   '15m': 'กราฟ 15 นาที',
   '1h': 'กราฟ 1 ชั่วโมง',
   '4h': 'กราฟ 4 ชั่วโมง',

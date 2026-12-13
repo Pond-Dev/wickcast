@@ -32,7 +32,8 @@ export function alertAboutChanges(market, picks) {
 /** Remembers the new state in `states` and returns what is worth an alert. */
 export function findChanges(states, market, picks) {
   const changes = [];
-  for (const { timeframe, phase, patternName, direction, hasConflict } of picks) {
+  for (const { timeframe, isAutoCandidate, phase, patternName, direction, hasConflict } of picks) {
+    if (!isAutoCandidate) continue;
     const key = `${market} ${timeframe}`;
     const state = `${patternName} ${phase}`;
     const previousState = states.get(key);
