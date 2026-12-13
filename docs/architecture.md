@@ -58,7 +58,7 @@ Each rule is written once, for one direction. The opposite pattern is found by r
 These matter more than the folder names. A test guards each of the first five.
 
 1. **No peeking.** An answer at candle *n* uses candles up to *n* and nothing later.
-2. **Closed candles decide.** The candle still forming is drawn, can show that price is past a line, and can take an open entry away. It never opens one.
+2. **Closed candles decide.** The candle still forming is drawn, can show that price is past a line, and can take an open entry away. It never confirms one.
 3. **Every call comes with its record**, or with a plain statement that it was never tested.
 4. **Records match the rules that made them.** `stats.json` stores the fingerprint of the engine. Change the engine without running `npm run calibrate` and the tests fail.
 5. **"Better than guessing" has to hold twice:** clearly on the older 70% of history, and again on the newer 30%.
@@ -78,12 +78,14 @@ stateDiagram-v2
   Confirming --> Ended: a candle closes back inside
   Forming --> Ended: expired, or broke the wrong way
   Waiting --> Ended: expired, or broke the wrong way
-  Confirmed --> TooLate: half the move is done, or 5 candles pass
+  Confirmed --> Missed: half the move is done, or 5 candles pass
   Confirmed --> Ended: target, stop or time limit
-  TooLate --> Ended: target, stop or time limit
+  Missed --> Ended: target, stop or time limit
 ```
 
 ATR is the average size of the last 14 candles. Staircases are the exception: they describe a trend and have no breakout, so they never ask for an entry.
+
+A missed pattern is followed to its end, but it is not shown and has no say in the answer.
 
 ## One request
 

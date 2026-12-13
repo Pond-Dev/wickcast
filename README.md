@@ -29,12 +29,11 @@ The page is in Thai. The patterns keep their English names, so they can be looke
 
 - **Four timeframes**: 5 minutes, 15 minutes, 1 hour and 4 hours, each with its own call.
 - **Auto** compares the 1-hour and 4-hour charts and opens the one closest to a decision. The two smallest are left out, because their calls change too often.
-- **The answer**: whether a pattern's entry is open right now. It turns green for up or red for down only while it is, and shows the price, the target and the stop. Everything else stays grey.
-- **Where the pattern stands**: forming, waiting (close to its line), confirming (broke out, two more closes needed), entry open, or entry missed.
-- **Levels**: the price it needs to close past, the target, the stop, and the time until the next candle closes.
-- **The record** of that same call in the past, next to what guessing scores.
+- **The answer**: whether a pattern's entry is open right now, or what to wait for until then. It turns green for up or red for down only while it is open. Everything else stays grey.
+- **The open patterns**, and where each one stands: forming, waiting (close to its line), confirming (broke out, two more closes needed) or entry open. A click draws that one on the chart. Once an entry is missed, its pattern disappears.
+- **Levels** of the chosen pattern: the price it needs to close past, the target, the stop, the time until the next candle closes, and how often such a call was right next to what guessing scores.
+- **A popup** that explains the chosen pattern with a small drawing, and holds its full record and a checklist.
 - **The watchlist**: the price of both markets, today's change and what Auto says about each.
-- **The open patterns**, listed with their states when a chart has more than one. A click shows that one on the chart.
 - **Alerts** in the browser when a pattern on either market gets close to its line or its entry opens, on the timeframes that Auto compares. The page has to stay open.
 
 ## How a call is made
